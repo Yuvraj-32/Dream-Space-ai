@@ -34,7 +34,8 @@ OUT = os.path.join(HERE, "out")
 
 
 def source_path(name):
-    """Sample drawings live (untracked) in the repo root; "archive.zip::member" is extracted to the cache."""
+    """Sample drawings live (untracked) in the repo root, held-out ones in benchmark/heldout/;
+    "archive.zip::member" is extracted to the cache."""
     if "::" in name:
         arc, member = name.split("::", 1)
         dest = os.path.join(CACHE, "unzipped")
@@ -43,7 +44,8 @@ def source_path(name):
             with zipfile.ZipFile(os.path.join(REPO, arc)) as z:
                 z.extract(member, dest)
         return path
-    return os.path.join(REPO, name)
+    held = os.path.join(HERE, "heldout", name)      # held-out drawings: benchmark/heldout/, git-ignored
+    return held if os.path.isfile(held) else os.path.join(REPO, name)
 
 
 def load_labels(only=None):

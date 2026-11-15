@@ -1,8 +1,13 @@
 """Score detection engines against the reviewed labels.
 
 usage: python score.py [engine ...] [--plans a,b] [--details]
-engines: vector (current CAD pipeline), ml (CubiCasa on a render of the plan), fused
-Writes out/scores_<engine>.json and prints one table per engine.
+engines: vector (the CAD rules alone), pipeline (what the app runs), ml (the image model alone)
+
+Plans are scored in two groups, set by "split" in each label file:
+  tune     plans the rules were developed on (the default)
+  heldout  plans never used for tuning: the honest score. Never change the rules to fit one
+           of these without moving it to "tune" first.
+Writes out/scores_<engine>_<split>.json and prints one table per engine and group.
 """
 import json
 import os
@@ -16,7 +21,7 @@ def fmt(p, r):
     return f"{p * 100:5.1f} {r * 100:5.1f}"
 
 
-def run(engine, labels, details):
+def run(engine, labels, details, split):
     rows, tot = [], {"doors": [0, 0, 0], "windows": [0, 0, 0], "wall_g": 0.0, "wall_gc": 0.0,
                      "wall_p": 0.0, "wall_pc": 0.0, "rooms": [0, 0, 0, 0], "dims": []}
     report = {}
@@ -48,7 +53,7 @@ def run(engine, labels, details):
                     print(f"   {lab['plan']:<12} {k}: missed {[gt[i]['id'] for i in s[k]['missed']]}"
                           f"  false at {[tuple(round(v, 2) for v in pred[k][j][:2]) for j in s[k]['false']]}")
 
-    print(f"\n== {engine}")
+    print(f"\n== {engine} | {split} ({len(rows)} plans)")
     print(f"{'plan':<13}{'doors P   R':>13}{'windows P   R':>15}{'walls P   R':>13}  rooms found/typed/merged of n")
     for name, s in rows:
         d = fmt(*prf(s['doors']['tp'], s['doors']['fp'], s['doors']['fn'])[:2]) if "doors" in s else "    -     -"
@@ -74,7 +79,7 @@ def run(engine, labels, details):
     print(f"F1 doors {df * 100:.1f}  windows {wf * 100:.1f}  |  room size error median {med:.1f}% "
           f"over {len(dims)} labelled sizes")
     os.makedirs(OUT, exist_ok=True)
-    with open(os.path.join(OUT, f"scores_{engine}.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(OUT, f"scores_{engine}_{split}.json"), "w", encoding="utf-8") as f:
         json.dump({"summary": summary, "plans": report}, f, indent=1, default=str)
     return summary
 
@@ -88,7 +93,10 @@ def main():
     names = [a for a in args if a in engines.ENGINES] or ["vector"]
     labels = [l for l in load_labels(plans) if l.get("status") == "reviewed"]
     for e in names:
-        run(e, labels, details)
+        for split in ("tune", "heldout"):
+            group = [l for l in labels if l.get("split", "tune") == split]
+            if group:
+                run(e, group, details, split)
 
 
 if __name__ == "__main__":
