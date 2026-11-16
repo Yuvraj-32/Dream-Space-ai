@@ -20,6 +20,9 @@ const SEL_COLOR          = '#3dd9c6'
 const HANDLE_COLOR       = '#ffffff'
 const DOOR_COLOR         = '#3dd9c6'
 const WIN_COLOR          = '#ffc16b'
+const OPENING_PICK_PX    = 22     // how close to a wall a click must be to place a door/window
+const MIN_OPENING_M      = 0.4    // smallest opening a designer can make (metres)
+const DEFAULT_OPENING_M  = { door: 0.9, window: 1.2 }
 
 /* ─── helpers ────────────────────────────────────────────────── */
 function snapToGrid(v) {
@@ -52,6 +55,25 @@ function snapToCorners(x, y, walls, skipWallId, skipEndpoint) {
 
 function getWallMidpoint(wall) {
   return { x: (wall.x1 + wall.x2) / 2, y: (wall.y1 + wall.y2) / 2 }
+}
+
+/* Closest point of a wall to (x, y): distance along the wall, the point, and how far off it is. */
+function projectOnWall(wall, x, y) {
+  const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1
+  const len = Math.hypot(dx, dy) || 1
+  const ux = dx / len, uy = dy / len
+  const t = Math.max(0, Math.min(len, (x - wall.x1) * ux + (y - wall.y1) * uy))
+  const px = wall.x1 + ux * t, py = wall.y1 + uy * t
+  return { t, len, ux, uy, x: px, y: py, d: Math.hypot(x - px, y - py) }
+}
+
+function nearestWall(walls, x, y, maxDist) {
+  let best = null
+  for (const w of walls) {
+    const p = projectOnWall(w, x, y)
+    if (p.d <= maxDist && (!best || p.d < best.p.d)) best = { wall: w, p }
+  }
+  return best
 }
 
 /* ─── BackgroundImage ─────────────────────────────────────────── */
@@ -96,13 +118,14 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
   const [walls,       setWalls]     = useState([])
   const [openings,    setOpenings]  = useState([])
   const [selectedId,  setSelectedId] = useState(null)
-  const [tool,        setTool]      = useState('select')   // 'select' | 'wall'
+  const [tool,        setTool]      = useState('select')   // 'select' | 'wall' | 'door' | 'window'
   const [snapGrid,    setSnapGrid]  = useState(true)
   const [showDims,    setShowDims]  = useState(true)   // wall-length labels
   const [drawState,   setDrawState] = useState(null)       // {x1,y1} while drawing
   const [scaleRatio,  setScaleRatio] = useState({ x: 1, y: 1 })
   const [confirmed,   setConfirmed] = useState(false)
   const nextId = useRef(1000)
+  const justPlaced = useRef(false)   // the click that places a door/window must not also select the wall under it
 
   /* ── resize observer ──────────────────────────────────────── */
   useEffect(() => {
@@ -182,8 +205,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
     function onKey(e) {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
-        setWalls(ws => ws.filter(w => w.id !== selectedId))
-        setSelectedId(null)
+        removeById(selectedId)
       }
       if (e.key === 'Escape') { setTool('select'); setDrawState(null) }
     }
@@ -193,9 +215,15 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
 
   /* ── stage click (deselect / start drawing) ───────────────── */
   function onStageMouseDown(e) {
+    justPlaced.current = false          // a new press: only the placing press itself is ignored by walls
     if (confirmed) return
     const pos  = stageRef.current.getPointerPosition()
     let   { x, y } = pos
+
+    if (tool === 'door' || tool === 'window') {
+      placeOpening(tool, x, y)
+      return
+    }
 
     if (snapGrid) { x = snapToGrid(x); y = snapToGrid(y) }
     const snapped = snapToCorners(x, y, walls, null, null)
@@ -232,17 +260,110 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
     const snapped = snapToCorners(x, y, walls, wallId, endpoint)
     x = snapped.x; y = snapped.y
 
-    setWalls(ws => ws.map(w => {
-      if (w.id !== wallId) return w
-      return endpoint === 'start'
-        ? { ...w, x1: x, y1: y }
-        : { ...w, x2: x, y2: y }
-    }))
+    const moved = (() => {
+      const w = walls.find(v => v.id === wallId)
+      if (!w) return null
+      return endpoint === 'start' ? { ...w, x1: x, y1: y } : { ...w, x2: x, y2: y }
+    })()
+    setWalls(ws => ws.map(w => (w.id === wallId && moved ? moved : w)))
+    // Doors and windows on this wall slide along with it, kept on the new line.
+    if (moved) {
+      setOpenings(os => os.map(o => {
+        if (o.wallId !== wallId) return o
+        const p = projectOnWall(moved, o.x, o.y)
+        return { ...o, x: Math.round(p.x), y: Math.round(p.y) }
+      }))
+    }
+  }
+
+  /* ── doors and windows ───────────────────────────────────── */
+  // width_px stays in IMAGE pixels (as detection and 3D use it); on the canvas a length
+  // along a wall is stretched by the stage's per-axis scale, so convert both ways here.
+  function lenFactor(wall) {
+    const dx = (wall.x2 - wall.x1) / (scaleRatio.x || 1), dy = (wall.y2 - wall.y1) / (scaleRatio.y || 1)
+    const l = Math.hypot(dx, dy) || 1
+    return Math.hypot((dx / l) * (scaleRatio.x || 1), (dy / l) * (scaleRatio.y || 1))
+  }
+  function metresToImagePx(m) {
+    const ftPerPx = detection?.stats?.scale_ft_per_px ?? detection?.measurements?.scale_ft_per_px ?? null
+    return ftPerPx ? (m / 0.3048) / ftPerPx : null
+  }
+  function defaultWidthPx(type) {
+    return metresToImagePx(DEFAULT_OPENING_M[type]) ?? (type === 'door' ? 90 : 120)
+  }
+  function minWidthPx() {
+    return metresToImagePx(MIN_OPENING_M) ?? 30
+  }
+
+  function placeOpening(type, x, y) {
+    const hit = nearestWall(walls, x, y, OPENING_PICK_PX)
+    if (!hit) return                         // a click away from every wall places nothing
+    const id = `opening_new_${nextId.current++}`
+    justPlaced.current = true
+    const wallLenImg = hit.p.len / lenFactor(hit.wall)
+    const width = Math.min(defaultWidthPx(type), wallLenImg)
+    const half = (width * lenFactor(hit.wall)) / 2
+    const p = projectOnWall(hit.wall, x, y)
+    const t = Math.max(half, Math.min(p.len - half, p.t))
+    setOpenings(os => [...os, {
+      id, wallId: hit.wall.id, type, width_px: width,
+      x: Math.round(hit.wall.x1 + p.ux * t), y: Math.round(hit.wall.y1 + p.uy * t),
+    }])
+    setSelectedId(id)
+    setTool('select')
+  }
+
+  function selectWall(id) {
+    if (confirmed || tool !== 'select' || justPlaced.current) return
+    setSelectedId(id)
+  }
+
+  function removeById(id) {
+    setWalls(ws => ws.filter(w => w.id !== id))
+    setOpenings(os => os.filter(o => o.id !== id && o.wallId !== id))   // a wall's openings go with it
+    setSelectedId(null)
+  }
+
+  function moveOpening(op) {
+    if (confirmed) return
+    const wall = walls.find(w => w.id === op.wallId)
+    if (!wall) return
+    const pos = stageRef.current.getPointerPosition()
+    const half = (op.width_px * lenFactor(wall)) / 2
+    const p = projectOnWall(wall, pos.x, pos.y)
+    const t = Math.max(Math.min(half, p.len / 2), Math.min(p.len - half, p.t))
+    const at = { x: Math.round(wall.x1 + p.ux * t), y: Math.round(wall.y1 + p.uy * t) }
+    setOpenings(os => os.map(o => o.id === op.id ? { ...o, ...at } : o))
+    return at
+  }
+
+  function resizeOpening(op, end) {
+    if (confirmed) return
+    const wall = walls.find(w => w.id === op.wallId)
+    if (!wall) return
+    const f = lenFactor(wall)
+    const pos = stageRef.current.getPointerPosition()
+    const cur = projectOnWall(wall, op.x, op.y)
+    const half = (op.width_px * f) / 2
+    const fixed = end === 'start' ? cur.t + half : cur.t - half          // the opposite end stays put
+    const t = projectOnWall(wall, pos.x, pos.y).t
+    const lo = Math.min(t, fixed), hi = Math.max(t, fixed)
+    const w = Math.max(minWidthPx() * f, hi - lo)
+    const mid = Math.max(w / 2, Math.min(cur.len - w / 2, (lo + hi) / 2))
+    setOpenings(os => os.map(o => o.id === op.id ? {
+      ...o, width_px: w / f, x: Math.round(wall.x1 + cur.ux * mid), y: Math.round(wall.y1 + cur.uy * mid),
+    } : o))
+    const tEnd = end === 'start' ? mid - w / 2 : mid + w / 2
+    return { x: wall.x1 + cur.ux * tEnd, y: wall.y1 + cur.uy * tEnd }
+  }
+
+  function setOpeningType(id, type) {
+    setOpenings(os => os.map(o => o.id === id ? { ...o, type } : o))
   }
 
   /* ── delete selected ─────────────────────────────────────── */
   function deleteSelected() {
-    if (selectedId) { setWalls(ws => ws.filter(w => w.id !== selectedId)); setSelectedId(null) }
+    if (selectedId) removeById(selectedId)
   }
 
   /* ── confirm layout ──────────────────────────────────────── */
@@ -293,6 +414,8 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
     return `${Math.round(dist(w.x1, w.y1, w.x2, w.y2))} px`
   }
 
+  const selectedOpening = openings.find(o => o.id === selectedId) || null
+
   /* ── render ──────────────────────────────────────────────── */
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', background: 'var(--bg-deep)' }}>
@@ -318,14 +441,42 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
             📐 Draw Wall
           </button>
           <button
+            id="tool-door"
+            className={`tool-btn ${tool === 'door' ? 'active' : ''}`}
+            onClick={() => { setTool('door'); setDrawState(null); setSelectedId(null) }}
+            disabled={confirmed}
+            title="Add a door (click on a wall)"
+          >
+            🚪 Door
+          </button>
+          <button
+            id="tool-window"
+            className={`tool-btn ${tool === 'window' ? 'active' : ''}`}
+            onClick={() => { setTool('window'); setDrawState(null); setSelectedId(null) }}
+            disabled={confirmed}
+            title="Add a window (click on a wall)"
+          >
+            🪟 Window
+          </button>
+          <button
             id="tool-delete"
             className="tool-btn danger"
             onClick={deleteSelected}
             disabled={!selectedId || confirmed}
-            title="Delete selected wall (Del)"
+            title="Delete the selected wall, door or window (Del)"
           >
             🗑 Delete
           </button>
+          {selectedOpening && !confirmed && (
+            <button
+              id="tool-switch-type"
+              className="tool-btn"
+              onClick={() => setOpeningType(selectedOpening.id, selectedOpening.type === 'door' ? 'window' : 'door')}
+              title="Change this opening's type"
+            >
+              ⇄ Make it a {selectedOpening.type === 'door' ? 'window' : 'door'}
+            </button>
+          )}
         </div>
 
         <div className="toolbar-group">
@@ -338,7 +489,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
             <span>Dimensions{scaleFtPerPx ? ' (ft)' : ''}</span>
           </label>
           <div className="wall-count-badge">
-            🧱 {walls.length} walls
+            🧱 {walls.length} walls · 🚪 {openings.filter(o => o.type === 'door').length} · 🪟 {openings.filter(o => o.type !== 'door').length}
           </div>
         </div>
 
@@ -353,7 +504,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
       </div>
 
       {/* Konva Stage */}
-      <div ref={containerRef} style={{ flex: 1, overflow: 'hidden', cursor: tool === 'wall' ? 'crosshair' : 'default' }}>
+      <div ref={containerRef} style={{ flex: 1, overflow: 'hidden', cursor: tool === 'select' ? 'default' : 'crosshair' }}>
         <Stage
           ref={stageRef}
           width={stageSize.w}
@@ -367,19 +518,6 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
 
             {/* Grid */}
             <GridLayer stageW={stageSize.w} stageH={stageSize.h} visible={snapGrid} />
-
-            {/* Openings */}
-            {openings.map(op => (
-              <Circle
-                key={op.id}
-                x={op.x} y={op.y}
-                radius={14}
-                fill={op.type === 'door' ? 'rgba(61,217,198,0.2)' : 'rgba(255,193,107,0.2)'}
-                stroke={op.type === 'door' ? DOOR_COLOR : WIN_COLOR}
-                strokeWidth={2}
-                listening={false}
-              />
-            ))}
 
             {/* Walls */}
             {walls.map(wall => {
@@ -402,8 +540,8 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
                     stroke="transparent"
                     strokeWidth={18}
                     lineCap="round"
-                    onClick={() => !confirmed && setSelectedId(wall.id)}
-                    onTap={() => !confirmed && setSelectedId(wall.id)}
+                    onClick={() => selectWall(wall.id)}
+                    onTap={() => selectWall(wall.id)}
                   />
                   {/* Visible wall line */}
                   <Line
@@ -478,6 +616,45 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
               )
             })}
 
+            {/* Doors and windows: a bar along the wall. Click to select, drag to slide,
+                drag an end to resize. */}
+            {openings.map(op => {
+              const wall = walls.find(w => w.id === op.wallId)
+              const color = op.type === 'door' ? DOOR_COLOR : WIN_COLOR
+              if (!wall) {
+                return <Circle key={op.id} x={op.x} y={op.y} radius={10} stroke={color} strokeWidth={2} listening={false} />
+              }
+              const p = projectOnWall(wall, op.x, op.y)
+              const half = (op.width_px * lenFactor(wall)) / 2
+              const ax = op.x - p.ux * half, ay = op.y - p.uy * half
+              const bx = op.x + p.ux * half, by = op.y + p.uy * half
+              const isSel = op.id === selectedId
+              return (
+                <Group key={op.id}>
+                  <Line points={[ax, ay, bx, by]} stroke={isSel ? SEL_COLOR : color} strokeWidth={isSel ? 9 : 7}
+                    lineCap="butt" opacity={0.9} listening={false} />
+                  <Circle
+                    x={op.x} y={op.y} radius={isSel ? 9 : 8}
+                    fill={op.type === 'door' ? 'rgba(61,217,198,0.35)' : 'rgba(255,193,107,0.35)'}
+                    stroke={isSel ? SEL_COLOR : color} strokeWidth={2}
+                    draggable={!confirmed && tool === 'select'}
+                    onMouseDown={e => { if (!confirmed && tool === 'select') { e.cancelBubble = true; setSelectedId(op.id) } }}
+                    onTap={() => !confirmed && setSelectedId(op.id)}
+                    onDragMove={e => { const at = moveOpening(op); if (at) e.target.position(at) }}
+                  />
+                  {isSel && !confirmed && [['start', ax, ay], ['end', bx, by]].map(([end, hx, hy]) => (
+                    <Rect
+                      key={end} x={hx} y={hy} width={10} height={10} offsetX={5} offsetY={5}
+                      fill={HANDLE_COLOR} stroke={SEL_COLOR} strokeWidth={2}
+                      draggable
+                      onMouseDown={e => { e.cancelBubble = true }}
+                      onDragMove={e => { const at = resizeOpening(op, end); if (at) e.target.position(at) }}
+                    />
+                  ))}
+                </Group>
+              )
+            })}
+
             {/* Live preview line while drawing */}
             {tool === 'wall' && drawState && (
               <Line
@@ -502,9 +679,13 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
           ? '📐 Click to place the first wall endpoint'
           : tool === 'wall' && drawState
           ? '📐 Click to place the second endpoint and finish the wall'
+          : tool === 'door' || tool === 'window'
+          ? `Click on a wall to place a ${tool} there`
+          : selectedOpening
+          ? `${selectedOpening.type === 'door' ? '🚪 Door' : '🪟 Window'} selected · drag it along the wall · drag a square end to resize · Delete to remove`
           : selectedId
           ? '↖ Drag the white handles to adjust wall endpoints · Press Delete to remove · Click elsewhere to deselect'
-          : '↖ Click a wall to select it · Use Draw Wall to add new walls · Confirm when ready'}
+          : '↖ Click a wall, door or window to select it · Use the tools to add walls, doors and windows · Confirm when ready'}
       </div>
     </div>
   )
