@@ -18,6 +18,8 @@ if (typeof window !== 'undefined') {
 
 import Icon from './Icon'
 import { buildCinematicTour, listEntrances } from './cinematicTour'
+import { planFurniture, furnitureObstaclesPx } from './furniture'
+import Furniture3D from './Furniture3D'
 import MaterialSelector from './MaterialSelector'
 import { DEFAULT_MATERIAL_ID, DEFAULT_FLOOR_MATERIAL_ID } from '../materials/registry'
 import {
@@ -580,7 +582,7 @@ function RoomFloors({ rooms, cx, cy, scale, onSelectRoom, selectedSurface, surfa
   )
 }
 
-function PlayerController({ walls, openings, cx, cy, scale, rooms, active }) {
+function PlayerController({ walls, openings, cx, cy, scale, rooms, active, furniture }) {
   const { camera } = useThree()
   const keys = useRef({ w: false, a: false, s: false, d: false })
   const dir = useRef(new THREE.Vector3())
@@ -598,6 +600,17 @@ function PlayerController({ walls, openings, cx, cy, scale, rooms, active }) {
       r: ((o.width_px || 90) * scale) / 2 + 0.25,   // half-width + margin
     })), [openings, cx, cy, scale])
   const inDoorway = (px, pz) => doorways.some(d => Math.hypot(px - d.x, pz - d.z) < d.r)
+
+  // Furniture footprints in world space (rugs are walked over).
+  const pieces = useMemo(() => (furniture || []).filter(it => it.kind !== 'rug').map(it => ({
+    x: it.x - cx * scale, z: it.z - cy * scale,
+    ux: Math.cos(it.yaw), uz: -Math.sin(it.yaw), nx: Math.sin(it.yaw), nz: Math.cos(it.yaw),
+    hw: it.w / 2 + 0.18, hd: it.d / 2 + 0.18,   // + body radius
+  })), [furniture, cx, cy, scale])
+  const inPiece = (px, pz) => pieces.some(p => {
+    const dx = px - p.x, dz = pz - p.z
+    return Math.abs(dx * p.ux + dz * p.uz) < p.hw && Math.abs(dx * p.nx + dz * p.nz) < p.hd
+  })
 
   // Position spawn point safely in the center of the first room
   useEffect(() => {
@@ -680,6 +693,12 @@ function PlayerController({ walls, openings, cx, cy, scale, rooms, active }) {
             collisionZ = true
           }
         }
+      }
+
+      // Furniture blocks the way in, but never traps someone already inside a footprint.
+      if (!inPiece(camera.position.x, camera.position.z)) {
+        if (inPiece(nextX, camera.position.z)) collisionX = true
+        if (inPiece(camera.position.x, nextZ)) collisionZ = true
       }
 
       if (!collisionX) camera.position.x = nextX
@@ -885,6 +904,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
   const [wallHeight, setWallHeight] = useState(3.0)      // live-adjustable ceiling height (m)
   const [showDoors, setShowDoors] = useState(true)       // toggle door leaf visibility
   const [doorOpenPct, setDoorOpenPct] = useState(0)       // 0 = closed, 100 = fully open
+  const [showFurniture, setShowFurniture] = useState(true) // auto-placed static furniture
 
   // Extent of the BUILDING in image pixels — the walls, not the whole image.
   // A plan usually sits inside a margin of whitespace, title block and
@@ -983,9 +1003,18 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
     [detection, confirmedLayout, scale]
   )
   useEffect(() => { setTourEntranceId(null) }, [confirmedLayout])
+  // Static furniture for recognised rooms (plan metres; see furniture.js).
+  const furniture = useMemo(
+    () => (confirmedLayout ? planFurniture(detection, confirmedLayout, scale) : []),
+    [detection, confirmedLayout, scale]
+  )
+  const shownFurniture = showFurniture ? furniture : []
   const cinematicTour = useMemo(
-    () => buildCinematicTour(detection, confirmedLayout, cx, cy, scale, { entranceId: tourEntranceId }),
-    [detection, confirmedLayout, cx, cy, scale, tourEntranceId]
+    () => buildCinematicTour(detection, confirmedLayout, cx, cy, scale, {
+      entranceId: tourEntranceId,
+      obstacles: furnitureObstaclesPx(shownFurniture, scale, 0.15),   // walk around the furniture
+    }),
+    [detection, confirmedLayout, cx, cy, scale, tourEntranceId, shownFurniture]
   )
 
   function handleCustomizationChange(customization) {
@@ -1099,6 +1128,16 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
       {/* Doors control panel */}
       {confirmedLayout && !showcaseMode && !isWalkthrough && !isCinematic && (
         <div className="scene-panel" style={{ bottom: 16, right: 16, width: 230 }}>
+          {furniture.length > 0 && (
+            <label className="check-field">
+              <input
+                type="checkbox"
+                checked={showFurniture}
+                onChange={e => setShowFurniture(e.target.checked)}
+              />
+              Show furniture
+            </label>
+          )}
           <label className="check-field">
             <input
               type="checkbox"
@@ -1264,6 +1303,11 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
               surfaceCustomizations={surfaceCustomizations}
             />
 
+            {/* Auto-placed static furniture */}
+            {shownFurniture.length > 0 && (
+              <Furniture3D items={shownFurniture} ox={cx * scale} oz={cy * scale} />
+            )}
+
             {/* Soft border indicator */}
             {!isWalkthrough && !isCinematic && (
               <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, 0]}>
@@ -1313,6 +1357,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
             scale={scale}
             rooms={detection?.rooms}
             active={isWalkthrough}
+            furniture={shownFurniture}
           />
         )}
 

@@ -12,7 +12,8 @@ import * as THREE from 'three'
  *     wall and stays clear of door frames,
  *   - stops at each room's most open spot (furthest from any wall) and turns
  *     towards the room's best view (longest open sight line, windows),
- *   - walks back to the entrance and drifts out.
+ *   - walks back to the entrance and drifts out,
+ *   - walks around furniture when options.obstacles (footprints in pixels) is given.
  *
  * Frames (consumed by CinematicController):
  *   { kind: 'travel', p0, p1, dur, lookAt }   straight glide (drone in/out)
@@ -102,7 +103,7 @@ class Heap {
 }
 
 // ── walkable grid ──────────────────────────────────────────────────────────
-function buildGrid(walls, doors, wallThicknessPx, pxPerM) {
+function buildGrid(walls, doors, wallThicknessPx, pxPerM, obstacles = []) {
   const cellPx = CELL_M * pxPerM
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
   for (const w of walls) {
@@ -126,6 +127,21 @@ function buildGrid(walls, doors, wallThicknessPx, pxPerM) {
       for (let i = i0; i <= i1; i++) {
         const [x, y] = toPx(i, j)
         if (distToSegment(x, y, w.x1, w.y1, w.x2, w.y2) <= reach) blocked[j * nx + i] = 1
+      }
+    }
+  }
+
+  // Furniture footprints (polygons in pixels, already grown by a margin).
+  for (const pg of obstacles) {
+    const oxs = pg.map((p) => p[0]), oys = pg.map((p) => p[1])
+    const i0 = Math.max(0, Math.floor((Math.min(...oxs) - minX) / cellPx))
+    const i1 = Math.min(nx - 1, Math.ceil((Math.max(...oxs) - minX) / cellPx))
+    const j0 = Math.max(0, Math.floor((Math.min(...oys) - minY) / cellPx))
+    const j1 = Math.min(ny - 1, Math.ceil((Math.max(...oys) - minY) / cellPx))
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const [x, y] = toPx(i, j)
+        if (pointInPoly(x, y, pg)) blocked[j * nx + i] = 1
       }
     }
   }
@@ -288,6 +304,20 @@ function openness(grid) {
  *   frames for the camera, plus the planned routes in image pixels (for testing).
  */
 export function planTour(detection, confirmedLayout, cx, cy, scale, options = {}) {
+  const plan = planTourOnce(detection, confirmedLayout, cx, cy, scale, options)
+  // Furniture should never cost the tour a room: if it boxes one in, walk the
+  // empty layout instead.
+  if (options.obstacles?.length && !options.listOnly) {
+    const blocked = plan.skipped.filter((k) => k.reason !== 'closet or no outline' && k.reason !== 'too small').length
+    if (blocked || !plan.frames.length) {
+      const bare = planTourOnce(detection, confirmedLayout, cx, cy, scale, { ...options, obstacles: [] })
+      if (bare.stops.length > plan.stops.length) return bare
+    }
+  }
+  return plan
+}
+
+function planTourOnce(detection, confirmedLayout, cx, cy, scale, options = {}) {
   const empty = { frames: [], route: [], stops: [], entrance: null, skipped: [] }
   const rooms = detection?.rooms || []
   const walls = confirmedLayout?.walls?.length ? confirmedLayout.walls : (detection?.walls || [])
@@ -304,7 +334,7 @@ export function planTour(detection, confirmedLayout, cx, cy, scale, options = {}
     .map((o) => ({ ...o, wall: wallById.get(o.wall_id) || nearestWall(walls, o) }))
   if (!doors.length) return empty
 
-  const grid = buildGrid(walls, doors, wallThicknessPx, pxPerM)
+  const grid = buildGrid(walls, doors, wallThicknessPx, pxPerM, options.obstacles || [])
   const windows = openingsAll.filter((o) => o.type === 'window')
   const windowsOf = (s) => windows.filter((w) => nearOutline(w, s.pg, 0.6 * pxPerM))
   const open = openness(grid)
