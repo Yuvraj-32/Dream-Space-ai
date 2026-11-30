@@ -55,6 +55,10 @@ _ICON_OFFSET = 21 + 12
 _WALL_CLASS = 2          # in the room channel group
 _ICON_WINDOW = 1         # in the icon channel group
 _ICON_DOOR = 2
+# Fixture symbols in the icon group that hint at a room's use (see
+# _room_evidence). 7 "sauna bench" is left out: on real plans it fires on
+# floor-tile hatching and bathtubs alike, so it says nothing reliable.
+_ICON_HINTS = {3: "closet", 4: "appliance", 5: "toilet", 6: "sink", 9: "bathtub"}
 
 # Human-readable room labels (rooms channel), bonus over the classical path.
 _ROOM_NAMES = [
@@ -247,6 +251,7 @@ def _postprocess(prediction, nw, nh):
     # get_polygons zeroes the wall/railing channels of rooms_seg in place, so
     # snapshot the room class map BEFORE calling it.
     rooms_pred = np.argmax(rooms_seg, axis=0).astype(np.int32)
+    icons_pred = np.argmax(icons_seg, axis=0).astype(np.int32)
     polygons, types, _room_polys, _room_types = get_polygons(
         (heatmaps, rooms_seg, icons_seg), 0.2, [_ICON_WINDOW, _ICON_DOOR]
     )
@@ -283,6 +288,7 @@ def _postprocess(prediction, nw, nh):
     rooms = _drop_outside_building(rooms, walls, nw, nh)
     for rid, rm in enumerate(rooms):
         rm["id"] = f"room_{rid}"
+    _room_evidence(rooms, rooms_pred, icons_pred, nw, nh)
 
     # ── Openings (window=1, door=2) → nearest wall ──
     openings = _openings_from_polygons(polygons, types, walls, nw, nh)
@@ -716,6 +722,50 @@ def _reclassify_wardrobes(rooms, openings, w, h):
     return rooms
 
 
+def _room_evidence(rooms, rooms_pred, icons_pred, w, h):
+    """Attach what the model saw inside each room, for room_naming.py.
+
+    rm["evidence"] = {
+      "classes": {room class: share of the room's pixels},
+      "icons":   {fixture symbol: share of the room's pixels},
+      "zones":   {room class: [x, y, share]}  centroid of that class's pixels,
+    }
+    Shares, not pixel counts, so the thresholds don't depend on resolution.
+    The zone centroids let an open-plan space (living + kitchen with no wall
+    between) say where each part is.
+    """
+    ys, xs = np.mgrid[0:h, 0:w]
+    for rm in rooms:
+        poly = np.array(rm["polygon"], dtype=np.int32)
+        if len(poly) < 3:
+            continue
+        mask = np.zeros((h, w), np.uint8)
+        cv2.fillPoly(mask, [poly], 1)
+        inside = mask > 0
+        total = int(inside.sum())
+        if not total:
+            continue
+        rc = rooms_pred[inside]
+        classes, zones = {}, {}
+        for c in _ROOM_CLASSES:
+            sel = rc == c
+            n = int(sel.sum())
+            if not n:
+                continue
+            name = _ROOM_NAMES[c]
+            classes[name] = round(n / total, 3)
+            if n / total >= 0.05:
+                zones[name] = [int(xs[inside][sel].mean()), int(ys[inside][sel].mean()), round(n / total, 3)]
+        ic = icons_pred[inside]
+        icons = {}
+        for c, name in _ICON_HINTS.items():
+            n = int((ic == c).sum())
+            if n:
+                icons[name] = round(n / total, 4)
+        rm["evidence"] = {"classes": classes, "icons": icons, "zones": zones}
+    return rooms
+
+
 def _scale_results(walls, rooms, openings, inv):
     """Scale all coordinates from working resolution back to original image."""
     if inv == 1.0:
@@ -730,6 +780,8 @@ def _scale_results(walls, rooms, openings, inv):
         rm["bbox"] = {k: int(v * inv) for k, v in rm["bbox"].items()}
         rm["centroid"] = {k: int(v * inv) for k, v in rm["centroid"].items()}
         rm["polygon"] = [[int(x * inv), int(y * inv)] for x, y in rm["polygon"]]
+        for z in rm.get("evidence", {}).get("zones", {}).values():
+            z[0] = int(z[0] * inv); z[1] = int(z[1] * inv)
     for op in openings:
         op["x"] = int(op["x"] * inv); op["y"] = int(op["y"] * inv)
         op["width_px"] = round(op["width_px"] * inv, 1)
@@ -744,6 +796,7 @@ def _detect_skeleton(img):
     wall_mask = ((rooms_pred == _WALL_CLASS) | opening_pixels).astype(np.uint8)
     walls = _walls_from_mask(wall_mask, pw, ph)
     rooms = _rooms_from_pred(rooms_pred, pw, ph)
+    _room_evidence(rooms, rooms_pred, icons_pred, pw, ph)
     openings = _openings_from_masks(icons_pred, walls, pw, ph)
     return walls, rooms, openings, pw, ph
 

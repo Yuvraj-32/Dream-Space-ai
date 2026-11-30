@@ -18,7 +18,7 @@ if (typeof window !== 'undefined') {
 
 import Icon from './Icon'
 import { buildCinematicTour, listEntrances } from './cinematicTour'
-import { planFurniture, furnitureObstaclesPx } from './furniture'
+import { planFurniture, furnitureObstaclesPx, furnitureFocusPx } from './furniture'
 import Furniture3D from './Furniture3D'
 import MaterialSelector from './MaterialSelector'
 import { DEFAULT_MATERIAL_ID, DEFAULT_FLOOR_MATERIAL_ID } from '../materials/registry'
@@ -1013,6 +1013,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
     () => buildCinematicTour(detection, confirmedLayout, cx, cy, scale, {
       entranceId: tourEntranceId,
       obstacles: furnitureObstaclesPx(shownFurniture, scale, 0.15),   // walk around the furniture
+      focus: furnitureFocusPx(shownFurniture, scale),                  // end each room's look-around on its main piece
     }),
     [detection, confirmedLayout, cx, cy, scale, tourEntranceId, shownFurniture]
   )

@@ -28,7 +28,17 @@ export default function DetectionStats({ detection, loading }) {
   const windows = openings.filter(o => o.type === 'window')
   const isCad = stats.engine === 'cad_vector'
   const fmtDim = (d) => (Array.isArray(d) ? `${d[0]} × ${d[1]} ft` : '—')
-  const roomName = (r) => (r.type && r.type !== 'undefined' ? r.type.replace(/_/g, ' ') : 'Unnamed')
+  const nice = (t) => (t === 'living_room' ? 'living' : t === 'bath' ? 'bathroom' : t.replace(/_/g, ' '))
+  const roomName = (r) => {
+    if (!r.type || r.type === 'undefined') return 'Unnamed'
+    // Open-plan spaces list their parts: "living · dining · kitchen".
+    const order = ['living_room', 'dining', 'kitchen']
+    if (r.zones?.length) {
+      return [...new Set(r.zones.map(z => z.type))]
+        .sort((a, b) => (order.indexOf(a) + 9) % 9 - (order.indexOf(b) + 9) % 9).map(nice).join(' · ')
+    }
+    return r.type === 'living_room' ? 'living room' : nice(r.type)
+  }
 
   const counts = [
     { icon: 'wall',   value: walls.length,   label: 'Walls' },

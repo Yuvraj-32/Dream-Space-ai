@@ -13,7 +13,8 @@ import * as THREE from 'three'
  *   - stops at each room's most open spot (furthest from any wall) and turns
  *     towards the room's best view (longest open sight line, windows),
  *   - walks back to the entrance and drifts out,
- *   - walks around furniture when options.obstacles (footprints in pixels) is given.
+ *   - walks around furniture when options.obstacles (footprints in pixels) is given,
+ *     and ends each look-around on the room's main piece (options.focus).
  *
  * Frames (consumed by CinematicController):
  *   { kind: 'travel', p0, p1, dur, lookAt }   straight glide (drone in/out)
@@ -61,7 +62,7 @@ function distToSegment(px, py, x1, y1, x2, y2) {
 // Readable room name: the label printed on the plan if there is one
 // ("MASTER BEDROOM 12'-8" x 12'-0"" -> "MASTER BEDROOM"), else the detected type.
 function roomName(r) {
-  const printed = (r.label || '').split(/\d/)[0].replace(/[\s\-:,(]+$/, '').trim()
+  const printed = (r.label || '').split(/\d/)[0].replace(/[\s\-:,(#]+$/, '').trim()
   if (printed.length >= 3) return printed.toUpperCase()
   return r.type && r.type !== 'undefined' ? r.type.replace(/_/g, ' ').toUpperCase() : null
 }
@@ -337,7 +338,13 @@ function planTourOnce(detection, confirmedLayout, cx, cy, scale, options = {}) {
   const grid = buildGrid(walls, doors, wallThicknessPx, pxPerM, options.obstacles || [])
   const windows = openingsAll.filter((o) => o.type === 'window')
   const windowsOf = (s) => windows.filter((w) => nearOutline(w, s.pg, 0.6 * pxPerM))
-  const open = openness(grid)
+  // Sight is blocked by walls only: at eye height you see over beds and sofas.
+  // `grid` (walls + furniture) decides where the camera can walk and stand;
+  // `sight` (walls only) decides where the room feels open and what to look at.
+  const sight = options.obstacles?.length ? buildGrid(walls, doors, wallThicknessPx, pxPerM, []) : grid
+  const openSight = openness(sight)
+  const openWalk = sight === grid ? openSight : openness(grid)
+  const open = openSight.map((v, c) => v + 0.5 * openWalk[c])
   const toWorld = (x, y, h = EYE) => new THREE.Vector3((x - cx) * scale, h, (y - cy) * scale)
   const cellPx = (c) => grid.toPx(c % grid.nx, Math.floor(c / grid.nx))
 
@@ -406,7 +413,7 @@ function planTourOnce(detection, confirmedLayout, cx, cy, scale, options = {}) {
     }
     const s = todo.splice(k, 1)[0]
     curPos = walkTo(parent, s.cell)
-    const v = bestView(grid, s, windowsOf(s), pxPerM)
+    const v = bestView(sight, s, windowsOf(s), pxPerM, options.focus || [])
     frames.push({ kind: 'reveal', pos: curPos.clone(), dur: REVEAL_DUR, name: s.name, dims: s.dims, yaw: Math.atan2(v.x, v.y) })
     visited.push(s)
     cur = s.cell
@@ -523,7 +530,8 @@ const titleCase = (t) => t.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()
 // Best direction to face from a room's stop: the longest open sight lines
 // (averaged over a 30° window) with a bonus towards the room's windows.
 // Returns a unit vector in image space.
-function bestView(grid, stop, windows, pxPerM) {
+function bestView(grid, stop, windows, pxPerM, focus = []) {
+  const heroes = focus.filter((f) => pointInPoly(f.x, f.y, stop.pg))
   const [sx, sy] = grid.toPx(stop.cell % grid.nx, Math.floor(stop.cell / grid.nx))
   const N = 72
   const rays = []
@@ -533,14 +541,22 @@ function bestView(grid, stop, windows, pxPerM) {
     let d = 0
     for (;;) {
       d += grid.cellPx * 0.5
-      const c = grid.cellOf(sx + dx * d, sy + dy * d)
-      if (c < 0 || grid.blocked[c]) break
+      const px = sx + dx * d, py = sy + dy * d
+      const c = grid.cellOf(px, py)
+      // Count only the view inside this room, not the corridor seen through its door.
+      if (c < 0 || grid.blocked[c] || !pointInPoly(px, py, stop.pg)) break
     }
     let bonus = 0
     for (const w of windows) {
       const wa = Math.atan2(w.y - sy, w.x - sx)
       const diff = Math.abs(Math.atan2(Math.sin(wa - a), Math.cos(wa - a)))
       if (diff < 0.25) bonus = Math.max(bonus, 1.5 * pxPerM)
+    }
+    // The room's main piece (bed, sofa, dining table…) makes the best final view.
+    for (const f of heroes) {
+      const fa = Math.atan2(f.y - sy, f.x - sx)
+      const diff = Math.abs(Math.atan2(Math.sin(fa - a), Math.cos(fa - a)))
+      if (diff < 0.3) bonus = Math.max(bonus, (f.weight || 1) * 4.5 * pxPerM)
     }
     rays.push({ dx, dy, d: d + bonus })
   }

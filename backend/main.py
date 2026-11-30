@@ -78,6 +78,16 @@ def run_detection(image_path: str, engine: str = "classical", measure: bool = Fa
             result.setdefault("stats", {})["measure_error"] = str(exc)
 
     _ensure_scale(result)
+
+    # Name each room (bedroom, kitchen, ...) from printed names, fixture
+    # symbols and layout; see room_naming.py.
+    try:
+        from room_naming import name_rooms
+        name_rooms(result)
+    except Exception as exc:
+        result.setdefault("stats", {})["room_naming_error"] = str(exc)
+        for rm in result.get("rooms", []):
+            rm.pop("evidence", None)
     return result
 
 

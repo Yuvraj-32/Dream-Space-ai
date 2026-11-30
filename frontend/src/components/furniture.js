@@ -119,14 +119,19 @@ export function planFurniture(detection, confirmedLayout, scale) {
     const box = [Math.min(...xs) - 0.6, Math.min(...zs) - 0.6, Math.max(...xs) + 0.6, Math.max(...zs) + 0.6]
     const nearW = W.filter(([x1, z1, x2, z2]) => Math.max(x1, x2) >= box[0] && Math.min(x1, x2) <= box[2] && Math.max(z1, z2) >= box[1] && Math.min(z1, z2) <= box[3])
     const edges = sidesOf(nearW, pg)
-    const room = { id: r.id, pg, area, edges, items: [] }
+    // Open-plan parts from detection (living / dining / kitchen anchors).
+    const zones = {}
+    for (const z of r.zones || []) if (!zones[z.type]) zones[z.type] = { x: z.x * scale, z: z.y * scale }
+    const room = { id: r.id, pg, area, edges, items: [], zones }
     const ctx = { W: nearW, doors, windows, placed, items, room }
 
     const sqm = area
     if (kind === 'bedroom') furnishBedroom(ctx, sqm)
     else if (kind === 'living' || kind === 'living_dining') {
+      // An open-plan kitchen gets its counters first, at its own end.
+      if (zones.kitchen) furnishKitchen(ctx)
       furnishLiving(ctx, sqm)
-      if (kind === 'living_dining' || (!hasDining && sqm >= 26)) placeDining(ctx, sqm)
+      if (kind === 'living_dining' || zones.dining || (zones.kitchen && sqm >= 18) || (!hasDining && sqm >= 26)) placeDining(ctx, sqm)
     } else if (kind === 'dining') placeDining(ctx, sqm)
     else if (kind === 'kitchen') {
       furnishKitchen(ctx, sqm)
@@ -221,7 +226,7 @@ function commit(ctx, kind, body, opts = {}) {
  * score(body, side, s) ranks the candidates; the best that fits wins.
  * With `candidates: true`, returns every fitting spot (best first) instead.
  */
-function placeAgainstWall(ctx, kind, w, d, { front = 0.6, tall = false, h, variant, score, step = 0.2, decor = false, candidates = false } = {}) {
+function placeAgainstWall(ctx, kind, w, d, { front = 0.6, tall = false, h, variant, score, step = 0.2, decor = false, candidates = false, accept = null } = {}) {
   const found = []
   for (const e of ctx.room.edges) {
     if (e.L < w + 0.05) continue
@@ -231,6 +236,7 @@ function placeAgainstWall(ctx, kind, w, d, { front = 0.6, tall = false, h, varia
     for (let k = 0; k <= n; k++) {
       const s = w / 2 + (span * k) / n
       const body = rect(e.ax + e.ux * s + e.nx * (d / 2 + 0.005), e.az + e.uz * s + e.nz * (d / 2 + 0.005), yaw, w, d)
+      if (accept && !accept(body)) continue
       const fr = frontOf(body, front)
       if (!fits(ctx, body, fr, { tall, decor })) continue
       const sc = (score ? score(body, e, s) : 0) - Math.abs(s - e.L / 2) * 0.02
@@ -243,8 +249,22 @@ function placeAgainstWall(ctx, kind, w, d, { front = 0.6, tall = false, h, varia
   return commit(ctx, kind, found[0].body, { front: found[0].fr, h, variant, decor })
 }
 
-// Free-standing piece at the room's most open spot.
-function placeFree(ctx, kind, w, d, { h, variant, clearance = 0.3 } = {}) {
+// In an open-plan room, is this spot in the given part (nearest its anchor)?
+function inZone(ctx, type, b) {
+  const zs = ctx.room.zones || {}
+  if (!zs[type]) return true
+  const d = (t) => (zs[t] ? Math.hypot(b.x - zs[t].x, b.z - zs[t].z) : Infinity)
+  return Object.keys(zs).every((t) => t === type || d(type) <= d(t))
+}
+
+// Pull towards (or, with a negative weight, away from) an open-plan zone.
+function zonePull(ctx, type, b, weight) {
+  const a = ctx.room.zones?.[type]
+  return a ? -Math.min(Math.hypot(b.x - a.x, b.z - a.z), 6) * weight : 0
+}
+
+// Free-standing piece at the room's most open spot (near `anchor` if given).
+function placeFree(ctx, kind, w, d, { h, variant, clearance = 0.3, anchor = null } = {}) {
   const { room } = ctx
   const xs = room.pg.map((p) => p[0]), zs = room.pg.map((p) => p[1])
   const longest = room.edges.reduce((a, e) => (!a || e.L > a.L ? e : a), null)   // align with the main walls
@@ -260,7 +280,7 @@ function placeFree(ctx, kind, w, d, { h, variant, clearance = 0.3 } = {}) {
       let gap = Infinity
       for (const [x1, z1, x2, z2] of ctx.W) gap = Math.min(gap, distToSegment(x, z, x1, z1, x2, z2))
       for (const [ox, oz] of others) gap = Math.min(gap, Math.hypot(x - ox, z - oz))
-      spots.push({ x, z, gap })
+      spots.push({ x, z, gap: gap - (anchor ? Math.hypot(x - anchor.x, z - anchor.z) * 0.5 : 0) })
     }
   }
   spots.sort((a, b) => b.gap - a.gap)
@@ -285,7 +305,7 @@ function furnishBedroom(ctx, sqm) {
   const beds = sqm >= 12 ? [[1.6, 2.0, 2], [1.4, 1.95, 2], [1.4, 1.95, 1], [0.95, 1.95, 1]]
     : sqm >= 8 ? [[1.4, 1.95, 2], [1.4, 1.95, 1], [0.95, 1.95, 1]] : [[0.95, 1.95, 1], [0.95, 1.95, 0]]
   // Headboard on the wall that puts the bed furthest from the door.
-  const bedScore = (b) => doorDist(ctx, b.x, b.z) * 1.5
+  const bedScore = (b) => doorDist(ctx, b.x, b.z) * 1.5 - (windowBehind(ctx, b) ? 2.5 : 0)
   let bed = null
   for (const [bw, bd, stands] of beds) {
     const w = bw + stands * 0.5
@@ -300,6 +320,13 @@ function furnishBedroom(ctx, sqm) {
   if (sqm >= 13) placeAgainstWall(ctx, 'desk', 1.0, 0.55, { front: 0.7, h: 0.75, score: (b) => windowBonus(ctx, b) })
   if (bed && sqm >= 10) placeAgainstWall(ctx, 'plant', 0.4, 0.4, { front: 0, h: 1.1, decor: false, score: (b, e, s) => -nearCorner(e, s, 0.4) })
 }
+
+// A window in the wall right behind a piece (e.g. over a headboard).
+const windowBehind = (ctx, b) => ctx.windows.some((w) => {
+  const dx = w.x - b.x, dz = w.z - b.z
+  const along = Math.abs(dx * b.ux + dz * b.uz), back = -(dx * b.nx + dz * b.nz)
+  return along < b.hw + 0.1 && back > b.hd - 0.1 && back < b.hd + 0.4
+})
 
 const windowBonus = (ctx, b) => ctx.windows.some((w) => Math.hypot(w.x - b.x, w.z - b.z) < 1.2) ? 1 : 0
 
@@ -316,8 +343,8 @@ function furnishLiving(ctx, sqm) {
   let best = null
   for (const [sw, sd] of [[2.2, 0.9], [1.9, 0.88], [1.5, 0.85]]) {
     const cands = placeAgainstWall(ctx, 'sofa', sw, sd, {
-      front: 1.4, candidates: true,
-      score: (b) => Math.min(doorDist(ctx, b.x, b.z), 3),
+      front: 1.4, candidates: true, accept: (b) => inZone(ctx, 'living_room', b),
+      score: (b) => Math.min(doorDist(ctx, b.x, b.z), 3) + zonePull(ctx, 'living_room', b, 0.4) - zonePull(ctx, 'kitchen', b, 0.6),
     })
     for (const c of cands.slice(0, 12)) {
       ctx.placed.push({ body: c.body, front: c.fr })
@@ -358,7 +385,8 @@ function placeDining(ctx, sqm, small = false) {
     // Footprint includes chairs pulled up: 0.5 m on long sides, 0.5 on ends for 6.
     const w = tw + (seats === 6 ? 1.0 : 0), d = td + 1.0
     // Chairs need ~0.3 m to pull out; tighter in a kitchen corner.
-    if (placeFree(ctx, 'dining', w, d, { h: 0.95, variant: { tableW: tw, tableD: td, seats }, clearance: small ? 0.25 : 0.35 })) return
+    const anchor = ctx.room.zones?.dining || null
+    if (placeFree(ctx, 'dining', w, d, { h: 0.95, variant: { tableW: tw, tableD: td, seats }, clearance: small ? 0.25 : 0.35, anchor })) return
   }
 }
 
@@ -366,7 +394,7 @@ function furnishKitchen(ctx) {
   // Longest counter run that fits, then a second run, then the fridge.
   let first = null
   for (let cw = 3.0; cw >= 1.2 - 1e-9; cw -= 0.3) {
-    first = placeAgainstWall(ctx, 'counter', cw, 0.6, { front: 0.9, h: 0.9, variant: { sink: true, hob: true }, score: (b, e, s) => -nearCorner(e, s, cw) * 0.5 })
+    first = placeAgainstWall(ctx, 'counter', cw, 0.6, { front: 0.9, h: 0.9, variant: { sink: true, hob: true }, score: (b, e, s) => -nearCorner(e, s, cw) * 0.5 + zonePull(ctx, 'kitchen', b, 1.5), accept: (b) => inZone(ctx, 'kitchen', b) })
     if (first) break
   }
   if (first) {
@@ -374,12 +402,13 @@ function furnishKitchen(ctx) {
     for (let cw = 2.4; cw >= 1.0 - 1e-9; cw -= 0.3) {
       const ok = placeAgainstWall(ctx, 'counter', cw, 0.6, {
         front: 0.9, h: 0.9, variant: { sink: false, hob: false },
-        score: (b) => (1 - Math.abs(b.nx * fb.nx + b.nz * fb.nz)) * 2 - Math.hypot(b.x - fb.x, b.z - fb.z) * 0.3,
+        score: (b) => (1 - Math.abs(b.nx * fb.nx + b.nz * fb.nz)) * 2 - Math.hypot(b.x - fb.x, b.z - fb.z) * 0.3 + zonePull(ctx, 'kitchen', b, 1.0),
+        accept: (b) => inZone(ctx, 'kitchen', b),
       })
       if (ok) break
     }
   }
-  placeAgainstWall(ctx, 'fridge', 0.7, 0.7, { front: 0.8, tall: true, h: 1.8, score: (b, e, s) => -nearCorner(e, s, 0.7) })
+  placeAgainstWall(ctx, 'fridge', 0.7, 0.7, { front: 0.8, tall: true, h: 1.8, score: (b, e, s) => -nearCorner(e, s, 0.7) + zonePull(ctx, 'kitchen', b, 1.0), accept: (b) => inZone(ctx, 'kitchen', b) })
 }
 
 function furnishBath(ctx, sqm) {
@@ -396,6 +425,12 @@ function furnishStudy(ctx) {
 function furnishBalcony(ctx) {
   placeFree(ctx, 'bistro', 1.3, 0.7, { h: 0.75, clearance: 0.15 })
   placeAgainstWall(ctx, 'plant', 0.4, 0.4, { front: 0, h: 1.0, score: (b, e, s) => -nearCorner(e, s, 0.4) })
+}
+
+/** Each room's main piece, for the guided tour's final view: [{x, y, weight}] in pixels. */
+const HERO = { bed: 1, sofa: 1, dining: 0.9, counter: 0.8, tv: 0.6, wc: 0.5, desk: 0.6 }
+export function furnitureFocusPx(items, scale) {
+  return items.filter((it) => HERO[it.kind]).map((it) => ({ x: it.x / scale, y: it.z / scale, weight: HERO[it.kind] }))
 }
 
 /**

@@ -110,3 +110,23 @@ for (const name of PLANS) {
     assert.deepEqual([...new Set(hits)], [])
   })
 }
+
+test('open-plan rooms: kitchen pieces at the kitchen end, sofa at the living end', () => {
+  // 9 m x 5 m room, 100 px = 1 m; kitchen zone on the left, living on the right.
+  const s = 0.01
+  const walls = [[0, 0, 900, 0], [900, 0, 900, 500], [900, 500, 0, 500], [0, 500, 0, 0]]
+    .map(([x1, y1, x2, y2], i) => ({ id: `w${i}`, x1, y1, x2, y2 }))
+  const det = {
+    rooms: [{
+      id: 'r', type: 'living_room', polygon: [[0, 0], [900, 0], [900, 500], [0, 500]],
+      zones: [{ type: 'kitchen', x: 120, y: 250 }, { type: 'living_room', x: 760, y: 250 }, { type: 'dining', x: 440, y: 250 }],
+    }],
+    walls,
+    openings: [{ id: 'd', type: 'door', x: 450, y: 500, width_px: 90 }],
+  }
+  const items = planFurniture(det, { walls, openings: det.openings }, s)
+  const at = (k) => items.filter((it) => it.kind === k)
+  assert.ok(at('counter').length >= 1 && at('sofa').length === 1 && at('dining').length === 1)
+  for (const c of [...at('counter'), ...at('fridge')]) assert.ok(c.x < 3.0, `${c.kind} should be at the kitchen end (x=${c.x.toFixed(2)})`)
+  assert.ok(at('sofa')[0].x > 5.5, `sofa should be at the living end (x=${at('sofa')[0].x.toFixed(2)})`)
+})
