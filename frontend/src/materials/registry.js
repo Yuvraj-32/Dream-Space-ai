@@ -77,10 +77,12 @@ export const MATERIALS = [
     hidden: true,
     maps: null,
     tile: [1, 1],
-    roughness: 0.22,
-    metalness: 0.4,
+    // Neutral matte screed: reads as "no finish chosen yet" and does not tint or mirror
+    // the room (was glossy, 40% metallic navy, which rendered as a dark mirror).
+    roughness: 0.8,
+    metalness: 0.0,
     tint: TINT_FULL,
-    defaultColor: '#141824',
+    defaultColor: '#b8b6b1',
     note: 'Default floor finish',
   },
   {

@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect, useMemo } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { OrbitControls, Grid, Text, PointerLockControls } from '@react-three/drei'
+import { OrbitControls, Grid, Text, PointerLockControls, ContactShadows } from '@react-three/drei'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
@@ -36,6 +36,8 @@ function distToSegment(px, pz, ax, az, bx, bz) {
   t = Math.max(0, Math.min(1, t))
   return Math.hypot(px - (ax + t * dx), pz - (az + t * dz))
 }
+
+const SCENE_BG = '#e7e5e1'      // warm light grey: neutral for judging colours, reads as paper
 
 /* ─── Slowly spinning placeholder box ───────────────────────── */
 function PlaceholderBuilding() {
@@ -962,7 +964,8 @@ function RendererSetup() {
     const pmrem = new THREE.PMREMGenerator(gl)
     const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04)
     scene.environment = envRT.texture
-    scene.environmentIntensity = 0.35
+    // Neutral studio reflections (no colour cast) so glossy finishes read true
+    scene.environmentIntensity = 0.5
 
     return () => {
       scene.environment = null
@@ -1327,30 +1330,57 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
 
       {/* 3D Scene */}
       <Canvas
-        shadows={{ type: THREE.PCFShadowMap }}
+        shadows={{ type: THREE.PCFSoftShadowMap }}
         camera={{ position: [0, 8, 8], fov: 55 }}
-        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}
+        // Neutral tone mapping (Khronos PBR Neutral) keeps material colours as chosen;
+        // ACES Filmic shifted hues and crushed whites, so finishes didn't read true.
+        gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 0.9 }}
         style={{ background: 'transparent' }}
       >
         <RendererSetup />
         {detection?.stats?.engine === 'cad_vector' && <CameraFit longM={buildingLongM} />}
 
-        {/* Lighting */}
-        <ambientLight intensity={isWalkthrough ? 1.05 : isCinematic ? 0.65 : 0.4} />
+        {/* Lighting — honest daylight, no coloured lights, so a designer sees the true
+            colours of the finishes they pick:
+              sky:  cool sky light from above, warm light bounced off the ground below
+              sun:  one near-white (~5800 K) sun whose shadow box covers the whole building
+            The placeholder scene (before a layout is confirmed) keeps the dark look. */}
+        <hemisphereLight
+          args={['#eef2f8', '#dcd9d4', isWalkthrough ? 1.1 : 0.85]}
+        />
         <directionalLight
           castShadow
-          position={[10, 18, 12]}
-          intensity={1.3}
+          position={[span * 0.55, span * 1.1 + 6, span * 0.4]}
+          intensity={isWalkthrough ? 1.4 : 1.7}
+          color="#fff9f2"
           shadow-mapSize={[2048, 2048]}
-          shadow-bias={-0.0001}
-          color="#ffffff"
+          shadow-bias={-0.0004}
+          shadow-normalBias={0.02}
+          shadow-camera-left={-span * 0.8}
+          shadow-camera-right={span * 0.8}
+          shadow-camera-top={span * 0.8}
+          shadow-camera-bottom={-span * 0.8}
+          shadow-camera-near={0.5}
+          shadow-camera-far={span * 4 + 30}
         />
-        <pointLight position={[-6, 4, -6]} intensity={0.4} color="#6378ff" />
-        <pointLight position={[6, 3, 6]} intensity={0.3} color="#3dd9c6" />
 
-        {/* Environment / Fog — near/far track the building so a large plan
-            isn't swallowed by fog and a small one isn't left flat. */}
-        <fog attach="fog" args={['#0a0c14', span * 1.2 + 6, span * 4 + 20]} />
+        {/* Neutral background for presentation; fog fades to the same colour so far
+            edges don't go dark. */}
+        {confirmedLayout && <color attach="background" args={[isWalkthrough ? '#e6ecf2' : SCENE_BG]} />}
+        <fog attach="fog" args={[confirmedLayout ? SCENE_BG : '#0a0c14', span * 1.2 + 6, span * 4 + 20]} />
+
+        {/* Soft contact shadows where walls and doors meet the floor */}
+        {confirmedLayout && (
+          <ContactShadows
+            position={[0, 0.004, 0]}
+            scale={span * 1.3 + 4}
+            resolution={1024}
+            far={wallHeight}
+            blur={2.4}
+            opacity={0.45}
+            color="#3a342c"
+          />
+        )}
 
         {/* Render building or placeholder */}
         {confirmedLayout ? (
@@ -1364,7 +1394,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
               scale={scale}
               wallHeight={wallHeight}
               onSelectWall={setSelectedSurface ? (id, side) => setSelectedSurface({ type: 'wall', id, side }) : null}
-              selectedSurface={selectedSurface}
+              selectedSurface={isWalkthrough || isCinematic ? null : selectedSurface}   // no edit highlights while walking/touring
               surfaceCustomizations={surfaceCustomizations}
               showDoors={showDoors}
               doorOpenPct={doorOpenPct}
@@ -1399,17 +1429,10 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
                 const roomType = room?.type && room.type !== 'undefined' ? room.type : null
                 setSelectedSurface({ type: 'room', id, roomType })
               }}
-              selectedSurface={selectedSurface}
+              selectedSurface={isWalkthrough || isCinematic ? null : selectedSurface}   // no edit highlights while walking/touring
               surfaceCustomizations={surfaceCustomizations}
             />
 
-            {/* Soft border indicator */}
-            {!isWalkthrough && !isCinematic && (
-              <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, 0]}>
-                <planeGeometry args={[floor_w + 0.1, floor_h + 0.1]} />
-                <meshBasicMaterial color="#6378ff" wireframe opacity={0.15} transparent />
-              </mesh>
-            )}
           </group>
         ) : (
           <group>
@@ -1428,14 +1451,14 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
         {/* Scene floor grid (hidden in walkthrough mode for immersion) */}
         {!isWalkthrough && !isCinematic && (
           <Grid
-            position={[0, 0, 0]}
+            position={[0, confirmedLayout ? -0.02 : 0, 0]}
             args={[span * 2, span * 2]}
             cellSize={1}
             cellThickness={0.4}
-            cellColor="#1c2235"
+            cellColor={confirmedLayout ? '#cfccc6' : '#1c2235'}
             sectionSize={4}
             sectionThickness={0.8}
-            sectionColor="#252a45"
+            sectionColor={confirmedLayout ? '#bab6ae' : '#252a45'}
             fadeDistance={span * 2.5 + 10}
             fadeStrength={1}
             infiniteGrid
