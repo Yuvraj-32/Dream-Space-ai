@@ -155,7 +155,13 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
   useMaterialVersion()
 
   const wall_height = wallHeight ?? 3.0            // live-adjustable ceiling height (m)
-  const wall_thickness = 0.15
+  // Each wall at its detected thickness (image px -> m); 15 cm for walls drawn by hand
+  // or when the plan gives none. Clamped to what real walls are (7 cm partition .. 60 cm).
+  const DEFAULT_WALL_T = 0.15
+  const thicknessOf = (wall) => {
+    const t = wall.thickness > 0 ? wall.thickness * scale : DEFAULT_WALL_T
+    return Math.min(0.6, Math.max(0.07, t))
+  }
   // Openings scale proportionally with the wall so they always look right as
   // the height changes (ratios chosen to be realistic at the 3 m default:
   // ~2.1 m door, 0.9 m sill, ~2.2 m window head).
@@ -166,6 +172,7 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
   const meshes = []
 
   walls.forEach((wall) => {
+    const wall_thickness = thicknessOf(wall)
     const rawP1x = (wall.x1 - cx) * scale
     const rawP1z = (wall.y1 - cy) * scale
     const p2x = (wall.x2 - cx) * scale
@@ -227,6 +234,9 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
           t2: Math.min(length, dist_from_p1 + op_width / 2),
           type: op.type,
           id: op.id,
+          hinge_end: op.hinge_end,
+          swing_side: op.swing_side,
+          leaves: op.leaves,
         }
       })
       .filter((op) => op.t1 < length && op.t2 > 0)
@@ -327,32 +337,45 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
             </group>
           )
 
-          // Door leaf — hinged at the opening's start edge (op.t1), swings
-          // open by doorOpenPct (0 = flush/closed, 100 = ~80° open).
+          // Door leaf (two for a double door), hung at the end the drawing shows the hinge and
+          // swinging to the side it opens to (editor: hinge_end / swing_side; defaults: hinge
+          // at the start edge, opening to the wall's +normal side). doorOpenPct 0 = closed,
+          // 100 = ~80 deg open.
           if (showDoors) {
-            const leaf_w = Math.max(0.1, seg_len - 0.09)
+            const leaves = (op.leaves || 1) > 1 ? 2 : 1
+            const leaf_w = Math.max(0.1, (seg_len - 0.09) / leaves)
             const leaf_h = door_height - 0.03
             const leaf_th = Math.min(wall_thickness * 0.4, 0.05)
             const swingRad = ((doorOpenPct || 0) / 100) * (80 * Math.PI / 180)
-            const hingeX = p1x + op.t1 * ux
-            const hingeZ = p1z + op.t1 * uz
-            meshes.push(
-              <group
-                key={`${wall.id}-door-leaf-${op.id}`}
-                position={[hingeX, door_height / 2, hingeZ]}
-                rotation={[0, -angle - swingRad, 0]}
-              >
-                <mesh castShadow receiveShadow position={[leaf_w / 2 + 0.02, 0, 0]}>
-                  <boxGeometry args={[leaf_w, leaf_h, leaf_th]} />
-                  <meshStandardMaterial color="#6b4226" roughness={0.55} metalness={0.05} />
-                </mesh>
-                {/* Handle */}
-                <mesh position={[leaf_w - 0.08, 0, leaf_th / 2 + 0.015]}>
-                  <boxGeometry args={[0.03, 0.03, 0.03]} />
-                  <meshStandardMaterial color="#d4b16a" roughness={0.3} metalness={0.7} />
-                </mesh>
-              </group>
-            )
+            const side = op.swing_side === -1 ? -1 : 1
+            const hinges = leaves === 2
+              ? [[op.t1, false], [op.t2, true]]
+              : [[op.hinge_end === 'end' ? op.t2 : op.t1, op.hinge_end === 'end']]
+            hinges.forEach(([t, atEnd], li) => {
+              const hingeX = p1x + t * ux
+              const hingeZ = p1z + t * uz
+              // closed leaf points along the wall, away from its hinge
+              const phi0 = atEnd ? angle + Math.PI : angle
+              // opening turns it toward the swing side (wall normal (-uz, ux) times side)
+              const turn = Math.sign((-Math.sin(phi0)) * (-uz) * side + Math.cos(phi0) * ux * side) || 1
+              meshes.push(
+                <group
+                  key={`${wall.id}-door-leaf-${op.id}-${li}`}
+                  position={[hingeX, door_height / 2, hingeZ]}
+                  rotation={[0, -(phi0 + turn * swingRad), 0]}
+                >
+                  <mesh castShadow receiveShadow position={[leaf_w / 2 + 0.02, 0, 0]}>
+                    <boxGeometry args={[leaf_w, leaf_h, leaf_th]} />
+                    <meshStandardMaterial color="#6b4226" roughness={0.55} metalness={0.05} />
+                  </mesh>
+                  {/* Handle, on the side the door opens to */}
+                  <mesh position={[leaf_w - 0.08, 0, turn * (leaf_th / 2 + 0.015)]}>
+                    <boxGeometry args={[0.03, 0.03, 0.03]} />
+                    <meshStandardMaterial color="#d4b16a" roughness={0.3} metalness={0.7} />
+                  </mesh>
+                </group>
+              )
+            })
           }
         } else {
           // Window

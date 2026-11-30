@@ -86,6 +86,7 @@ function toImageWalls(walls, ratio) {
     id: w.id,
     ...(w.orig ?? { x1: Math.round(w.x1 / rx), y1: Math.round(w.y1 / ry), x2: Math.round(w.x2 / rx), y2: Math.round(w.y2 / ry) }),
     wall_type: w.wall_type,
+    ...(w.thickness ? { thickness: w.thickness } : {}),          // image px; 3D falls back to 15 cm
   }))
 }
 
@@ -95,6 +96,48 @@ function toImageOpenings(openings, ratio) {
     ...o,
     ...(orig ?? { x: Math.round(o.x / rx), y: Math.round(o.y / ry) }),
   }))
+}
+
+/* How a detected door hangs, relative to its wall (image px): hinge_end 'start' | 'end'
+   along the wall's x1->x2 direction, swing_side +1 | -1 along the wall's normal (-uy, ux).
+   CAD gives the hinge and the open leaf's tip; JPG detection does not (swing_known false,
+   the designer can flip it). */
+function doorSwing(o, wall) {
+  const out = { hinge_end: 'start', swing_side: 1, leaves: o.leaves || 1, swing_known: false }
+  if (!wall || !o.hinge) return out
+  const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1, L = Math.hypot(dx, dy) || 1
+  const ux = dx / L, uy = dy / L
+  out.hinge_end = (o.hinge[0] - o.x) * ux + (o.hinge[1] - o.y) * uy > 0 ? 'end' : 'start'
+  if (o.leaf_end) {
+    const side = (o.leaf_end[0] - o.hinge[0]) * -uy + (o.leaf_end[1] - o.hinge[1]) * ux
+    out.swing_side = side < 0 ? -1 : 1
+    out.swing_known = true
+  }
+  return out
+}
+
+/* Canvas outline of a door's swing: from each hinge, the open leaf and its quarter arc. */
+function swingOutline(op, wall, ax, ay, bx, by) {
+  const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1, L = Math.hypot(dx, dy) || 1
+  const ux = dx / L, uy = dy / L
+  const side = op.swing_side === -1 ? -1 : 1
+  const nx = -uy * side, ny = ux * side
+  const leaves = (op.leaves || 1) > 1 ? 2 : 1
+  const hinges = leaves === 2
+    ? [[ax, ay, 1], [bx, by, -1]]
+    : op.hinge_end === 'end' ? [[bx, by, -1]] : [[ax, ay, 1]]
+  const r = Math.hypot(bx - ax, by - ay) / leaves
+  const pts = []
+  for (const [hx, hy, dir] of hinges) {
+    // leaf tip open (perpendicular), then the arc back to the closed position along the wall
+    pts.push(hx, hy, hx + nx * r, hy + ny * r)
+    for (let k = 1; k <= 12; k++) {
+      const a = (k / 12) * Math.PI / 2
+      pts.push(hx + (nx * Math.cos(a) + ux * dir * Math.sin(a)) * r, hy + (ny * Math.cos(a) + uy * dir * Math.sin(a)) * r)
+    }
+    if (leaves === 2) pts.push(hx, hy)                   // back to the hinge before the second leaf
+  }
+  return pts
 }
 
 /* ─── BackgroundImage ─────────────────────────────────────────── */
@@ -181,9 +224,11 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
         x2:   Math.round(w.x2 * rx),
         y2:   Math.round(w.y2 * ry),
         wall_type: w.wall_type,
+        thickness: w.thickness,
         orig: { x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 },   // image px, until the designer moves it
       })))
 
+      const dWallById = new Map((dWalls || []).map(w => [w.id, w]))
       setOpenings((dOpenings || []).map(o => ({
         id:       o.id,
         wallId:   o.wall_id,
@@ -192,6 +237,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
         type:     o.type,
         width_px: o.width_px || (o.type === 'door' ? 90 : 120),
         orig:     { x: o.x, y: o.y },                       // image px, until the designer moves it
+        ...(o.type === 'door' ? doorSwing(o, dWallById.get(o.wall_id)) : {}),
       })))
       
       lastDetection.current = detection
@@ -330,6 +376,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
     const t = Math.max(half, Math.min(p.len - half, p.t))
     setOpenings(os => [...os, {
       id, wallId: hit.wall.id, type, width_px: width,
+      ...(type === 'door' ? { hinge_end: 'start', swing_side: 1, leaves: 1, swing_known: false } : {}),
       x: Math.round(hit.wall.x1 + p.ux * t), y: Math.round(hit.wall.y1 + p.uy * t),
     }])
     setSelectedId(id)
@@ -381,7 +428,23 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
   }
 
   function setOpeningType(id, type) {
-    setOpenings(os => os.map(o => o.id === id ? { ...o, type } : o))
+    setOpenings(os => os.map(o => o.id === id
+      ? { ...o, type, ...(type === 'door' && !o.hinge_end ? { hinge_end: 'start', swing_side: 1, leaves: 1, swing_known: false } : {}) }
+      : o))
+  }
+
+  // Next way the door can hang: hinge at the other end, or opening to the other side.
+  // (Double doors only change side.)
+  function flipSwing(id) {
+    setOpenings(os => os.map(o => {
+      if (o.id !== id) return o
+      const side = o.swing_side === -1 ? -1 : 1, end = o.hinge_end === 'end' ? 'end' : 'start'
+      if ((o.leaves || 1) > 1) return { ...o, swing_side: -side, swing_known: true }
+      const order = [['start', 1], ['start', -1], ['end', -1], ['end', 1]]
+      const i = order.findIndex(([e, sd]) => e === end && sd === side)
+      const [e2, s2] = order[(i + 1) % 4]
+      return { ...o, hinge_end: e2, swing_side: s2, swing_known: true }
+    }))
   }
 
   /* ── delete selected ─────────────────────────────────────── */
@@ -500,6 +563,16 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
               title="Change this opening's type"
             >
               ⇄ Make it a {selectedOpening.type === 'door' ? 'window' : 'door'}
+            </button>
+          )}
+          {selectedOpening?.type === 'door' && !confirmed && (
+            <button
+              id="tool-flip-swing"
+              className="tool-btn"
+              onClick={() => flipSwing(selectedOpening.id)}
+              title="Change the hinge side and which way the door opens"
+            >
+              ↻ Flip swing
             </button>
           )}
         </div>
@@ -681,6 +754,11 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
               const isSel = op.id === selectedId
               return (
                 <Group key={op.id}>
+                  {op.type === 'door' && (
+                    <Line points={swingOutline(op, wall, ax, ay, bx, by)} stroke={color}
+                      strokeWidth={1.2} opacity={op.swing_known === false ? 0.45 : 0.85}
+                      dash={op.swing_known === false ? [3, 3] : undefined} listening={false} />
+                  )}
                   <Line points={[ax, ay, bx, by]} stroke={isSel ? SEL_COLOR : color} strokeWidth={isSel ? 9 : 7}
                     lineCap="butt" opacity={0.9} listening={false} />
                   <Circle

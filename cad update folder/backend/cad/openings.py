@@ -116,6 +116,14 @@ def _door_wall(op, walls):
     return [hx, hy, ex, ey, thick]
 
 
+def _door(cx, cy, ex, ey, r, ends):
+    """Door dict: chord = hinge -> closed end (the doorway); leaf_end = the swing's other end,
+    where the leaf's tip is when the door stands open (it says which side the door opens to)."""
+    other = ends[0] if math.hypot(ends[1][0] - ex, ends[1][1] - ey) < math.hypot(ends[0][0] - ex, ends[0][1] - ey) else ends[1]
+    return {"type": "door", "x": (cx + ex) / 2.0, "y": (cy + ey) / 2.0, "width": r,
+            "chord": (cx, cy, ex, ey), "leaf_end": (other[0], other[1])}
+
+
 def _door_from_arc(arc, walls):
     """arc = (cx, cy, r, sweep, sx, sy, ex, ey) in metres -> opening or None."""
     cx, cy, r, sweep = arc[0], arc[1], arc[2], arc[3]
@@ -126,9 +134,9 @@ def _door_from_arc(arc, walls):
         # No wall at the hinge (the wall there was not detected). A quarter swing with a leaf line
         # is still a door: the leaf hint says which end is the open one.
         if walls and len(arc) > 8 and arc[8] in (0, 1):   # (no walls at all: nothing to hang a door on)
-            ex, ey = (arc[4], arc[5]), (arc[6], arc[7])
-            ex, ey = (ex, ey)[1 - arc[8]]
-            return {"type": "door", "x": (cx + ex) / 2.0, "y": (cy + ey) / 2.0, "width": r, "chord": (cx, cy, ex, ey)}
+            ends = [(arc[4], arc[5]), (arc[6], arc[7])]
+            ex, ey = ends[1 - arc[8]]
+            return _door(cx, cy, ex, ey, r, ends)
         return None
     # Which arc end lies along the hinge's wall? That's the closed-door position.
     ends = [(arc[4], arc[5]), (arc[6], arc[7])]
@@ -137,11 +145,11 @@ def _door_from_arc(arc, walls):
     # runs perpendicular (a door at a corner).
     if len(arc) > 8 and arc[8] in (0, 1):             # leaf lines mark the open end; the other is the doorway
         (ex, ey) = ends[1 - arc[8]]
-        return {"type": "door", "x": (cx + ex) / 2.0, "y": (cy + ey) / 2.0, "width": r, "chord": (cx, cy, ex, ey)}
+        return _door(cx, cy, ex, ey, r, ends)
     covered = [_chord_covered(cx, cy, ex, ey, walls) for ex, ey in ends]
     if covered[0] != covered[1]:
         (ex, ey) = ends[1] if covered[0] else ends[0]
-        return {"type": "door", "x": (cx + ex) / 2.0, "y": (cy + ey) / 2.0, "width": r, "chord": (cx, cy, ex, ey)}
+        return _door(cx, cy, ex, ey, r, ends)
     best = None
     for ex, ey in ends:
         loc = _locate(ex, ey, walls)
@@ -157,7 +165,7 @@ def _door_from_arc(arc, walls):
             return None
         best = (ends[k], None)
     (ex, ey), _ = best
-    return {"type": "door", "x": (cx + ex) / 2.0, "y": (cy + ey) / 2.0, "width": r, "chord": (cx, cy, ex, ey)}
+    return _door(cx, cy, ex, ey, r, ends)
 
 
 def _extent_on_wall(points, wall):
@@ -273,7 +281,8 @@ def find_openings(walls, door_arcs, door_blocks, window_blocks, window_segs):
             continue
         if op["type"] == "door" and "chord" in op and not _chord_on_wall(op["chord"], walls):
             walls.append(_door_wall(op, walls))        # no wall across this doorway: add the door's own
-            placed = {"type": "door", "x": op["x"], "y": op["y"], "width": op["width"], "chord": op["chord"]}
+            placed = {"type": "door", "x": op["x"], "y": op["y"], "width": op["width"], "chord": op["chord"],
+                      "leaf_end": op.get("leaf_end")}
         else:
             walls, placed = _place(op, walls)
         if placed is None:
@@ -322,7 +331,7 @@ def _place(op, walls):
     # Wall indices shift as pieces are joined, so openings keep coordinates only;
     # attach_indices() links them to their final wall.
     return walls, {"type": op["type"], "x": joined[0] + ux * t, "y": joined[1] + uy * t,
-                   "width": op["width"], "chord": op.get("chord")}
+                   "width": op["width"], "chord": op.get("chord"), "leaf_end": op.get("leaf_end")}
 
 
 def _overlap(o, p):
@@ -365,6 +374,7 @@ def _merge_into(openings, p):
             if o["type"] == "door" and p["type"] == "door":  # double door: two leaves
                 o["x"], o["y"] = (o["x"] + p["x"]) / 2.0, (o["y"] + p["y"]) / 2.0
                 o["width"] = o["width"] + p["width"]
+                o["leaves"] = o.get("leaves", 1) + p.get("leaves", 1)
             return
 
 
