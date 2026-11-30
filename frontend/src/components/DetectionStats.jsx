@@ -11,8 +11,8 @@ export default function DetectionStats({ detection, loading }) {
         <div className="status-card loading">
           <div className="spinner" />
           <div className="status-body">
-            <span className="status-title">Running CV pipeline…</span>
-            <span className="status-detail">Hough lines · contours · gap detection</span>
+            <span className="status-title">Detecting walls, doors and rooms…</span>
+            <span className="status-detail">usually under a minute</span>
           </div>
         </div>
       </div>
