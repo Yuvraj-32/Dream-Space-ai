@@ -706,7 +706,8 @@ function PlayerController({ walls, openings, cx, cy, scale, rooms, active }) {
  * Falls back to eased room-center visits if no doors were detected.
  */
 function buildCinematicTour(detection, confirmedLayout, cx, cy, scale) {
-  const rooms = detection?.rooms || []
+  // rooms that follow the designer's edits when the layout was confirmed, else detection's
+  const rooms = confirmedLayout?.rooms || detection?.rooms || []
   if (rooms.length === 0) return []
 
   const EYE = 1.6
@@ -1365,13 +1366,13 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
             {/* Per-room floor patches — each room tiles independently, sitting
                 just above the base floor plane. */}
             <RoomFloors
-              rooms={detection?.rooms}
+              rooms={confirmedLayout?.rooms || detection?.rooms}
               cx={cx}
               cy={cy}
               scale={scale}
               onSelectRoom={(id) => {
                 if (isWalkthrough || isCinematic || showcaseMode) return
-                const room = detection?.rooms?.find(r => r.id === id)
+                const room = (confirmedLayout?.rooms || detection?.rooms)?.find(r => r.id === id)
                 const roomType = room?.type && room.type !== 'undefined' ? room.type : null
                 setSelectedSurface({ type: 'room', id, roomType })
               }}
@@ -1426,7 +1427,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
             cx={cx}
             cy={cy}
             scale={scale}
-            rooms={detection?.rooms}
+            rooms={confirmedLayout?.rooms || detection?.rooms}
             active={isWalkthrough}
           />
         )}

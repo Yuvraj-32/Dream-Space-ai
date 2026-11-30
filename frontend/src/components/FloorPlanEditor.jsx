@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback, useMemo, useDeferredValue } from 'react'
 import { Stage, Layer, Image as KonvaImage, Line, Circle, Rect, Group, Text as KonvaText, Label, Tag } from 'react-konva'
 import useImage from 'use-image'
+import { updateRooms } from '../geometry/roomsFromWalls'
 
 /* ─── constants ─────────────────────────────────────────────── */
 const GRID_SIZE          = 20
@@ -23,6 +24,7 @@ const WIN_COLOR          = '#ffc16b'
 const OPENING_PICK_PX    = 22     // how close to a wall a click must be to place a door/window
 const MIN_OPENING_M      = 0.4    // smallest opening a designer can make (metres)
 const DEFAULT_OPENING_M  = { door: 0.9, window: 1.2 }
+const ROOM_FILLS = ['rgba(99,120,255,0.10)', 'rgba(61,217,198,0.10)', 'rgba(255,193,107,0.10)', 'rgba(255,120,170,0.10)']
 
 /* ─── helpers ────────────────────────────────────────────────── */
 function snapToGrid(v) {
@@ -74,6 +76,25 @@ function nearestWall(walls, x, y, maxDist) {
     if (p.d <= maxDist && (!best || p.d < best.p.d)) best = { wall: w, p }
   }
   return best
+}
+
+/* Canvas -> image pixels. Untouched items keep detection's exact coordinates, so an
+   unedited plan compares equal to the detection (and keeps its detected rooms). */
+function toImageWalls(walls, ratio) {
+  const rx = ratio.x > 0 ? ratio.x : 1, ry = ratio.y > 0 ? ratio.y : 1
+  return walls.map(w => ({
+    id: w.id,
+    ...(w.orig ?? { x1: Math.round(w.x1 / rx), y1: Math.round(w.y1 / ry), x2: Math.round(w.x2 / rx), y2: Math.round(w.y2 / ry) }),
+    wall_type: w.wall_type,
+  }))
+}
+
+function toImageOpenings(openings, ratio) {
+  const rx = ratio.x > 0 ? ratio.x : 1, ry = ratio.y > 0 ? ratio.y : 1
+  return openings.map(({ orig, ...o }) => ({
+    ...o,
+    ...(orig ?? { x: Math.round(o.x / rx), y: Math.round(o.y / ry) }),
+  }))
 }
 
 /* ─── BackgroundImage ─────────────────────────────────────────── */
@@ -160,6 +181,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
         x2:   Math.round(w.x2 * rx),
         y2:   Math.round(w.y2 * ry),
         wall_type: w.wall_type,
+        orig: { x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 },   // image px, until the designer moves it
       })))
 
       setOpenings((dOpenings || []).map(o => ({
@@ -169,6 +191,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
         y:        Math.round(o.y * ry),
         type:     o.type,
         width_px: o.width_px || (o.type === 'door' ? 90 : 120),
+        orig:     { x: o.x, y: o.y },                       // image px, until the designer moves it
       })))
       
       lastDetection.current = detection
@@ -263,7 +286,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
     const moved = (() => {
       const w = walls.find(v => v.id === wallId)
       if (!w) return null
-      return endpoint === 'start' ? { ...w, x1: x, y1: y } : { ...w, x2: x, y2: y }
+      return endpoint === 'start' ? { ...w, x1: x, y1: y, orig: null } : { ...w, x2: x, y2: y, orig: null }
     })()
     setWalls(ws => ws.map(w => (w.id === wallId && moved ? moved : w)))
     // Doors and windows on this wall slide along with it, kept on the new line.
@@ -271,7 +294,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
       setOpenings(os => os.map(o => {
         if (o.wallId !== wallId) return o
         const p = projectOnWall(moved, o.x, o.y)
-        return { ...o, x: Math.round(p.x), y: Math.round(p.y) }
+        return { ...o, x: Math.round(p.x), y: Math.round(p.y), orig: null }
       }))
     }
   }
@@ -333,7 +356,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
     const p = projectOnWall(wall, pos.x, pos.y)
     const t = Math.max(Math.min(half, p.len / 2), Math.min(p.len - half, p.t))
     const at = { x: Math.round(wall.x1 + p.ux * t), y: Math.round(wall.y1 + p.uy * t) }
-    setOpenings(os => os.map(o => o.id === op.id ? { ...o, ...at } : o))
+    setOpenings(os => os.map(o => o.id === op.id ? { ...o, ...at, orig: null } : o))
     return at
   }
 
@@ -351,7 +374,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
     const w = Math.max(minWidthPx() * f, hi - lo)
     const mid = Math.max(w / 2, Math.min(cur.len - w / 2, (lo + hi) / 2))
     setOpenings(os => os.map(o => o.id === op.id ? {
-      ...o, width_px: w / f, x: Math.round(wall.x1 + cur.ux * mid), y: Math.round(wall.y1 + cur.uy * mid),
+      ...o, width_px: w / f, x: Math.round(wall.x1 + cur.ux * mid), y: Math.round(wall.y1 + cur.uy * mid), orig: null,
     } : o))
     const tEnd = end === 'start' ? mid - w / 2 : mid + w / 2
     return { x: wall.x1 + cur.ux * tEnd, y: wall.y1 + cur.uy * tEnd }
@@ -371,24 +394,26 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
     setConfirmed(true)
     setTool('select')
     setSelectedId(null)
-    // Convert back to image space for Phase 3
-    const rx = scaleRatio.x > 0 ? scaleRatio.x : 1
-    const ry = scaleRatio.y > 0 ? scaleRatio.y : 1
-    const imageSpaceWalls = walls.map(w => ({
-      id: w.id,
-      x1: Math.round(w.x1 / rx),
-      y1: Math.round(w.y1 / ry),
-      x2: Math.round(w.x2 / rx),
-      y2: Math.round(w.y2 / ry),
-      wall_type: w.wall_type,
-    }))
-    const imageSpaceOpenings = openings.map(o => ({
-      ...o,
-      x: Math.round(o.x / rx),
-      y: Math.round(o.y / ry),
-    }))
-    onConfirm?.({ walls: imageSpaceWalls, openings: imageSpaceOpenings })
+    // Image space for Phase 3; rooms recalculated where the designer changed walls
+    const imageSpaceWalls = toImageWalls(walls, scaleRatio)
+    const imageSpaceOpenings = toImageOpenings(openings, scaleRatio)
+    const { rooms } = updateRooms({ detected: detection, walls: imageSpaceWalls, openings: imageSpaceOpenings, ftPerPx: scaleFtPerPx })
+    onConfirm?.({ walls: imageSpaceWalls, openings: imageSpaceOpenings, rooms })
   }
+
+  /* ── rooms that follow the edits (shown live, sent on confirm) ── */
+  // Deferred so dragging stays smooth: React recalculates when it has a spare moment.
+  const liveWalls = useDeferredValue(walls)
+  const liveOpenings = useDeferredValue(openings)
+  const liveRooms = useMemo(() => {
+    if (!detection) return { rooms: [], changed: false }
+    return updateRooms({
+      detected: detection,
+      walls: toImageWalls(liveWalls, scaleRatio),
+      openings: toImageOpenings(liveOpenings, scaleRatio),
+      ftPerPx: detection?.stats?.scale_ft_per_px ?? detection?.measurements?.scale_ft_per_px ?? null,
+    })
+  }, [detection, liveWalls, liveOpenings, scaleRatio])
 
   /* ── live preview line while drawing ─────────────────────── */
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 })
@@ -489,7 +514,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
             <span>Dimensions{scaleFtPerPx ? ' (ft)' : ''}</span>
           </label>
           <div className="wall-count-badge">
-            🧱 {walls.length} walls · 🚪 {openings.filter(o => o.type === 'door').length} · 🪟 {openings.filter(o => o.type !== 'door').length}
+            🧱 {walls.length} walls · 🚪 {openings.filter(o => o.type === 'door').length} · 🪟 {openings.filter(o => o.type !== 'door').length} · ▢ {liveRooms.rooms.length} rooms
           </div>
         </div>
 
@@ -518,6 +543,31 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
 
             {/* Grid */}
             <GridLayer stageW={stageSize.w} stageH={stageSize.h} visible={snapGrid} />
+
+            {/* Rooms: faint fills so the designer sees what each edit does to them.
+                Rooms recalculated after an edit get a dashed outline. */}
+            {stageSize.w > 0 && stageSize.h > 0 && liveRooms.rooms.map((room, i) => {
+              if (!(room.polygon?.length >= 3)) return null
+              const pts = room.polygon.flatMap(([px, py]) => [px * rxR, py * ryR])
+              const name = room.type && !['room', 'undefined', 'unknown'].includes(room.type)
+                ? room.type.replace(/_/g, ' ') : ''
+              const size = room.area_sqft ? `${Math.round(room.area_sqft)} ft²` : ''
+              const c = room.centroid ?? { x: room.bbox.x + room.bbox.w / 2, y: room.bbox.y + room.bbox.h / 2 }
+              return (
+                <Group key={`room-${room.id}`} listening={false}>
+                  {/* perfectDrawEnabled off: fill + stroke would otherwise draw through a
+                      stage-sized buffer, which throws once the editor is hidden (size 0) */}
+                  <Line points={pts} closed fill={ROOM_FILLS[i % ROOM_FILLS.length]}
+                    stroke={room.recalculated ? SEL_COLOR : undefined} strokeWidth={room.recalculated ? 1 : 0}
+                    dash={room.recalculated ? [5, 4] : undefined} perfectDrawEnabled={false} />
+                  {(name || size) && (
+                    <KonvaText x={c.x * rxR - 60} y={c.y * ryR - 7} width={120} align="center"
+                      text={[name, size].filter(Boolean).join(' · ')} fontSize={10}
+                      fill="rgba(230,234,255,0.75)" fontFamily="Inter, sans-serif" />
+                  )}
+                </Group>
+              )
+            })}
 
             {/* Walls */}
             {walls.map(wall => {
