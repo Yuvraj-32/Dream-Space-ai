@@ -53,11 +53,16 @@ def _parse_dim_token(text: str) -> list[float]:
     return vals
 
 
-def extract_dimensions(image_path: str) -> list[dict]:
+def read_text(image_path: str) -> list:
+    """Every text box EasyOCR finds: [(box, text, conf), ...]. One pass serves
+    both the dimension labels and the room names."""
+    return _get_reader().readtext(image_path)
+
+
+def extract_dimensions(image_path: str, raw: Optional[list] = None) -> list[dict]:
     """OCR the plan and return parsed dimension tokens with positions."""
-    reader = _get_reader()
     tokens = []
-    for box, text, conf in reader.readtext(image_path):
+    for box, text, conf in (raw if raw is not None else read_text(image_path)):
         vals = _parse_dim_token(text)
         if not vals:
             continue
@@ -212,7 +217,8 @@ def measure_floor_plan(result: dict, image_path: str) -> dict:
     real-world measurements. Returns the same dict with added fields and a
     `measurements` summary. If no scale can be found, sets scale to None and
     leaves geometry untouched (callers should handle a missing scale)."""
-    tokens = extract_dimensions(image_path)
+    raw = read_text(image_path)
+    tokens = extract_dimensions(image_path, raw)
     bbox = _building_bbox(result)
     ft_per_px = _calibrate(tokens, result.get("rooms", []), bbox)
 
@@ -229,6 +235,14 @@ def measure_floor_plan(result: dict, image_path: str) -> dict:
                     room["label_dim"] = tok["text"]
                     room["label_dim_ft"] = tok["values_ft"]
                     break
+
+    # Room names printed on the plan ("Bedroom 1", "Kitchen"), matched to the
+    # room they sit in. room_naming.py turns them into room types.
+    try:
+        from room_naming import attach_printed_names
+        attach_printed_names(result, raw)
+    except Exception as exc:                      # names are a bonus, never fatal
+        result["stats"]["room_name_error"] = str(exc)
 
     if bbox and ft_per_px:
         result.setdefault("measurements", {})["dimension_labels_read"] = [
