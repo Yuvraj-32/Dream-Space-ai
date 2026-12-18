@@ -1,7 +1,7 @@
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-import shutil, os, sys, uuid
+import shutil, os, sys, uuid, threading, time
 
 # CAD (.dwg/.dxf) support lives in "cad update folder/backend" (package `cad`),
 # kept separate from the image-detection code in this folder.
@@ -28,6 +28,55 @@ CAD_CACHE_DIR = os.path.join(UPLOAD_DIR, "cad_cache")
 ALLOWED_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".webp"}
 
 app.include_router(create_cad_router(UPLOAD_DIR, CAD_CACHE_DIR))
+
+
+# ── Model warm-up ────────────────────────────────────────────────────────────
+# The first JPG detection used to pay ~50 s of one-off loading (torch, scipy,
+# the CubiCasa model, the EasyOCR reader) on top of the detection itself. Load
+# them in the background when the server starts instead, so the server answers
+# at once and the first upload is as fast as later ones. Results are unchanged:
+# the same singletons are created, only earlier. DREAMSPACE_PRELOAD=0 turns it off.
+_warm_done = threading.Event()
+_warm_info = {"state": "idle", "seconds": None, "error": None}
+
+
+def _warm_models():
+    t0 = time.perf_counter()
+    _warm_info["state"] = "loading"
+    try:
+        import ml_detector
+        ml_detector.load_ml_model()          # CubiCasa weights (singleton)
+        import scipy.stats  # noqa: F401     # slow first import, used by ML post-processing
+        import measurements
+        measurements._get_reader()           # EasyOCR reader (singleton)
+        _warm_info["state"] = "ready"
+    except Exception as exc:                 # detection still works, it just loads on first use
+        _warm_info.update(state="failed", error=str(exc))
+    finally:
+        _warm_info["seconds"] = round(time.perf_counter() - t0, 1)
+        _warm_done.set()
+
+
+@app.on_event("startup")
+def _start_warmup():
+    if os.environ.get("DREAMSPACE_PRELOAD", "1") == "0":
+        _warm_info["state"] = "off"
+        _warm_done.set()
+        return
+    threading.Thread(target=_warm_models, name="model-warmup", daemon=True).start()
+
+
+def _wait_for_warmup():
+    """A detection that arrives while models are still loading waits for that load
+    instead of starting a second, competing one."""
+    if _warm_info["state"] == "loading":
+        _warm_done.wait(timeout=600)
+
+
+@app.get("/status")
+def status():
+    """Readiness of the heavy models (state: idle | loading | ready | failed | off)."""
+    return {"models": dict(_warm_info)}
 
 
 def safe_filename(original: str) -> str:
@@ -58,6 +107,9 @@ def run_detection(image_path: str, engine: str = "classical", measure: bool = Fa
       engines, so the frontend and 3D stages are engine-agnostic.
     """
     from detector import detect_floor_plan
+
+    if engine in ("ml", "auto") or measure:
+        _wait_for_warmup()
 
     if engine in ("ml", "auto"):
         try:

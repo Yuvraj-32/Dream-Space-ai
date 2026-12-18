@@ -320,7 +320,8 @@ export function planTour(detection, confirmedLayout, cx, cy, scale, options = {}
 
 function planTourOnce(detection, confirmedLayout, cx, cy, scale, options = {}) {
   const empty = { frames: [], route: [], stops: [], entrance: null, skipped: [] }
-  const rooms = detection?.rooms || []
+  // rooms that follow the designer's wall edits when the layout was confirmed, else detection's
+  const rooms = confirmedLayout?.rooms || detection?.rooms || []
   const walls = confirmedLayout?.walls?.length ? confirmedLayout.walls : (detection?.walls || [])
   if (!rooms.length || !walls.length || !(scale > 0)) return empty
   const pxPerM = 1 / scale

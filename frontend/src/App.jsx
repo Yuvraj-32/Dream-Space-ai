@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, useEffect } from 'react'
 import axios from 'axios'
 import UploadPanel from './components/UploadPanel'
 import SceneCanvas from './components/SceneCanvas'
@@ -30,6 +30,26 @@ export default function App() {
   const [showcaseMode,    setShowcaseMode]    = useState(false)
   const [activeView,      setActiveView]      = useState('3d')
   const [detectStep,      setDetectStep]      = useState('Idle')
+  const [detectStarted,   setDetectStarted]   = useState(null)   // ms timestamp while detecting
+  const [detectSecs,      setDetectSecs]      = useState(0)
+  const [modelsLoading,   setModelsLoading]   = useState(false)  // server still loading its AI models
+
+  // While a detection runs: a running timer, and whether the server is still loading
+  // its AI models (GET /status). The backend reports no finer stages, so none are shown.
+  useEffect(() => {
+    if (!detectStarted) return
+    let alive = true
+    const tick = setInterval(() => setDetectSecs(Math.floor((Date.now() - detectStarted) / 1000)), 500)
+    const poll = async () => {
+      try {
+        const r = await axios.get(`${API_BASE}/status`, { timeout: 4000 })
+        if (alive) setModelsLoading(r.data?.models?.state === 'loading')
+      } catch { if (alive) setModelsLoading(false) }
+    }
+    poll()
+    const statusTimer = setInterval(poll, 2000)
+    return () => { alive = false; clearInterval(tick); clearInterval(statusTimer) }
+  }, [detectStarted])
   const [cadFile,         setCadFile]         = useState(null)   // upload response for a .dwg/.dxf
   const [cadInspect,      setCadInspect]      = useState(null)
   const [cadLoading,      setCadLoading]      = useState(false)
@@ -84,12 +104,14 @@ export default function App() {
     setConfirmedLayout(null)
     setDetectionError(null)
     setDetectLoading(true)
+    setDetectSecs(0)
+    setDetectStarted(Date.now())
     setDetectStep('Finding walls, rooms, doors and windows…')
     setActiveView('detect')
 
     try {
       const res = await axios.post(`${API_BASE}/detect/${encodeURIComponent(data.filename)}?engine=${DETECT_ENGINE}&measure=${MEASURE}`)
-      setDetectStep('Preparing the editor…')
+      setDetectStep('Found ' + (res.data.walls?.length ?? 0) + ' walls. Opening the editor…')
       setDetection(res.data)
 
       // Auto-switch to editor once detection is done
@@ -102,6 +124,7 @@ export default function App() {
       setActiveView('detect')
     } finally {
       setDetectLoading(false)
+      setDetectStarted(null)
     }
   }
 
@@ -251,8 +274,14 @@ export default function App() {
               <div className="busy-overlay">
                 <div className="busy-card">
                   <div className="spinner spinner-lg" />
-                  <div className="busy-title">{detectStep}</div>
-                  <div className="busy-sub">This usually takes 10–20 seconds.</div>
+                  <div className="busy-title">
+                    {modelsLoading && !detectStep.startsWith('Found')
+                      ? 'Loading the AI models (only after the server has just started)…'
+                      : detectStep}
+                  </div>
+                  <div className="busy-sub">
+                    {Math.floor(detectSecs / 60)}:{String(detectSecs % 60).padStart(2, '0')} · usually under a minute
+                  </div>
                 </div>
               </div>
             )}

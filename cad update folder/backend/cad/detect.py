@@ -272,6 +272,14 @@ def _to_schema(walls, openings, rooms, px, ppm, img_w, img_h):
             "width_m": round(o["width"], 3),
             "type": o["type"],
         })
+        # Door geometry for 3D (image px): hinge = swing centre, leaf_end = the leaf's tip when
+        # open (which side it opens to), leaves = 2 for a double door. Absent when not known.
+        if o["type"] == "door":
+            if o.get("chord"):
+                out_openings[-1]["hinge"] = list(px(o["chord"][0], o["chord"][1]))
+            if o.get("leaf_end"):
+                out_openings[-1]["leaf_end"] = list(px(*o["leaf_end"]))
+            out_openings[-1]["leaves"] = o.get("leaves", 1)
     out_rooms = []
     for i, r in enumerate(rooms):
         bx, by, bw, bh = r["bbox_m"]

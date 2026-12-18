@@ -1,6 +1,8 @@
 """Draft a ground-truth label file for one plan, plus a numbered review image.
 
-usage: python draft_labels.py <slug> <file in repo root | archive.zip::member> <cluster id> [units]
+usage: python draft_labels.py <slug> <file in repo root | archive.zip::member> <cluster id> [units] [--heldout]
+
+--heldout marks the plan as never used for tuning (see score.py).
 
 The draft is the current vector detection (walls, doors, windows) plus every
 room name printed in the drawing, and a list of door-swing arcs no detected
@@ -32,12 +34,14 @@ def door_arcs(records, members, mpu):
 
 
 def main():
-    slug, fname, cid = sys.argv[1:4]
-    units = sys.argv[4] if len(sys.argv) > 4 else None
+    args = [a for a in sys.argv[1:] if a != "--heldout"]
+    slug, fname, cid = args[:3]
+    units = args[3] if len(args) > 3 else None
     src = source_path(fname)
     insp = inspect_file(src, CACHE)
     cluster = next(c for c in insp["clusters"] if c["id"] == cid)
     label = {"plan": slug, "file": fname, "plan_bbox": cluster["bbox"], "units": units,
+             "split": "heldout" if "--heldout" in sys.argv else "tune",
              "status": "draft", "notes": [], "walls": [], "doors": [], "windows": [], "rooms": [], "check": []}
     plan = Plan(label)
     pred = plan.normalise(plan.detect_vector())

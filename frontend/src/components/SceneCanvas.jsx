@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect, useMemo } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { OrbitControls, Grid, Text, PointerLockControls } from '@react-three/drei'
+import { OrbitControls, Grid, Text, PointerLockControls, ContactShadows } from '@react-three/drei'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
@@ -40,6 +40,8 @@ function distToSegment(px, pz, ax, az, bx, bz) {
   t = Math.max(0, Math.min(1, t))
   return Math.hypot(px - (ax + t * dx), pz - (az + t * dz))
 }
+
+const SCENE_BG = '#f4f1ec'      // the studio background (matches the app's warm UI)
 
 /* ─── Slowly spinning placeholder box ───────────────────────── */
 function PlaceholderBuilding() {
@@ -155,7 +157,13 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
   useMaterialVersion()
 
   const wall_height = wallHeight ?? 3.0            // live-adjustable ceiling height (m)
-  const wall_thickness = 0.15
+  // Each wall at its detected thickness (image px -> m); 15 cm for walls drawn by hand
+  // or when the plan gives none. Clamped to what real walls are (7 cm partition .. 60 cm).
+  const DEFAULT_WALL_T = 0.15
+  const thicknessOf = (wall) => {
+    const t = wall.thickness > 0 ? wall.thickness * scale : DEFAULT_WALL_T
+    return Math.min(0.6, Math.max(0.07, t))
+  }
   // Openings scale proportionally with the wall so they always look right as
   // the height changes (ratios chosen to be realistic at the 3 m default:
   // ~2.1 m door, 0.9 m sill, ~2.2 m window head).
@@ -166,6 +174,7 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
   const meshes = []
 
   walls.forEach((wall) => {
+    const wall_thickness = thicknessOf(wall)
     const rawP1x = (wall.x1 - cx) * scale
     const rawP1z = (wall.y1 - cy) * scale
     const p2x = (wall.x2 - cx) * scale
@@ -227,6 +236,9 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
           t2: Math.min(length, dist_from_p1 + op_width / 2),
           type: op.type,
           id: op.id,
+          hinge_end: op.hinge_end,
+          swing_side: op.swing_side,
+          leaves: op.leaves,
         }
       })
       .filter((op) => op.t1 < length && op.t2 > 0)
@@ -327,32 +339,45 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
             </group>
           )
 
-          // Door leaf — hinged at the opening's start edge (op.t1), swings
-          // open by doorOpenPct (0 = flush/closed, 100 = ~80° open).
+          // Door leaf (two for a double door), hung at the end the drawing shows the hinge and
+          // swinging to the side it opens to (editor: hinge_end / swing_side; defaults: hinge
+          // at the start edge, opening to the wall's +normal side). doorOpenPct 0 = closed,
+          // 100 = ~80 deg open.
           if (showDoors) {
-            const leaf_w = Math.max(0.1, seg_len - 0.09)
+            const leaves = (op.leaves || 1) > 1 ? 2 : 1
+            const leaf_w = Math.max(0.1, (seg_len - 0.09) / leaves)
             const leaf_h = door_height - 0.03
             const leaf_th = Math.min(wall_thickness * 0.4, 0.05)
             const swingRad = ((doorOpenPct || 0) / 100) * (80 * Math.PI / 180)
-            const hingeX = p1x + op.t1 * ux
-            const hingeZ = p1z + op.t1 * uz
-            meshes.push(
-              <group
-                key={`${wall.id}-door-leaf-${op.id}`}
-                position={[hingeX, door_height / 2, hingeZ]}
-                rotation={[0, -angle - swingRad, 0]}
-              >
-                <mesh castShadow receiveShadow position={[leaf_w / 2 + 0.02, 0, 0]}>
-                  <boxGeometry args={[leaf_w, leaf_h, leaf_th]} />
-                  <meshStandardMaterial color="#6b4226" roughness={0.55} metalness={0.05} />
-                </mesh>
-                {/* Handle */}
-                <mesh position={[leaf_w - 0.08, 0, leaf_th / 2 + 0.015]}>
-                  <boxGeometry args={[0.03, 0.03, 0.03]} />
-                  <meshStandardMaterial color="#d4b16a" roughness={0.3} metalness={0.7} />
-                </mesh>
-              </group>
-            )
+            const side = op.swing_side === -1 ? -1 : 1
+            const hinges = leaves === 2
+              ? [[op.t1, false], [op.t2, true]]
+              : [[op.hinge_end === 'end' ? op.t2 : op.t1, op.hinge_end === 'end']]
+            hinges.forEach(([t, atEnd], li) => {
+              const hingeX = p1x + t * ux
+              const hingeZ = p1z + t * uz
+              // closed leaf points along the wall, away from its hinge
+              const phi0 = atEnd ? angle + Math.PI : angle
+              // opening turns it toward the swing side (wall normal (-uz, ux) times side)
+              const turn = Math.sign((-Math.sin(phi0)) * (-uz) * side + Math.cos(phi0) * ux * side) || 1
+              meshes.push(
+                <group
+                  key={`${wall.id}-door-leaf-${op.id}-${li}`}
+                  position={[hingeX, door_height / 2, hingeZ]}
+                  rotation={[0, -(phi0 + turn * swingRad), 0]}
+                >
+                  <mesh castShadow receiveShadow position={[leaf_w / 2 + 0.02, 0, 0]}>
+                    <boxGeometry args={[leaf_w, leaf_h, leaf_th]} />
+                    <meshStandardMaterial color="#6b4226" roughness={0.55} metalness={0.05} />
+                  </mesh>
+                  {/* Handle, on the side the door opens to */}
+                  <mesh position={[leaf_w - 0.08, 0, turn * (leaf_th / 2 + 0.015)]}>
+                    <boxGeometry args={[0.03, 0.03, 0.03]} />
+                    <meshStandardMaterial color="#d4b16a" roughness={0.3} metalness={0.7} />
+                  </mesh>
+                </group>
+              )
+            })
           }
         } else {
           // Window
@@ -882,7 +907,8 @@ function RendererSetup() {
     const pmrem = new THREE.PMREMGenerator(gl)
     const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04)
     scene.environment = envRT.texture
-    scene.environmentIntensity = 0.35
+    // Neutral studio reflections (no colour cast) so glossy finishes read true
+    scene.environmentIntensity = 0.5
 
     return () => {
       scene.environment = null
@@ -1228,30 +1254,58 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
 
       {/* 3D Scene */}
       <Canvas
-        shadows={{ type: THREE.PCFShadowMap }}
+        shadows={{ type: THREE.PCFSoftShadowMap }}
         camera={{ position: [0, 8, 8], fov: 55 }}
-        gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}
+        // Neutral tone mapping (Khronos PBR Neutral) keeps material colours as chosen;
+        // ACES Filmic shifted hues and crushed whites, so finishes didn't read true.
+        gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 0.9 }}
         style={{ background: 'transparent' }}
       >
         <RendererSetup />
         {detection?.stats?.engine === 'cad_vector' && <CameraFit longM={buildingLongM} />}
 
-        {/* Lighting */}
-        <ambientLight intensity={isWalkthrough ? 1.05 : isCinematic ? 0.65 : 0.4} />
+        {/* Lighting — honest daylight, no coloured lights, so a designer sees the true
+            colours of the finishes they pick:
+              sky:  cool sky light from above, warm light bounced off the ground below
+              sun:  one near-white (~5800 K) sun whose shadow box covers the whole building
+            The placeholder scene (before a layout is confirmed) keeps the dark look. */}
+        <hemisphereLight
+          args={['#eef2f8', '#dcd9d4', isWalkthrough ? 1.1 : 0.85]}
+        />
         <directionalLight
           castShadow
-          position={[10, 18, 12]}
-          intensity={1.3}
+          position={[span * 0.55, span * 1.1 + 6, span * 0.4]}
+          intensity={isWalkthrough ? 1.4 : 1.7}
+          color="#fff9f2"
           shadow-mapSize={[2048, 2048]}
-          shadow-bias={-0.0001}
-          color="#ffffff"
+          shadow-bias={-0.0004}
+          shadow-normalBias={0.02}
+          shadow-camera-left={-span * 0.8}
+          shadow-camera-right={span * 0.8}
+          shadow-camera-top={span * 0.8}
+          shadow-camera-bottom={-span * 0.8}
+          shadow-camera-near={0.5}
+          shadow-camera-far={span * 4 + 30}
         />
         <pointLight position={[-6, 4, -6]} intensity={0.35} color="#fff1e6" />
         <pointLight position={[6, 3, 6]} intensity={0.25} color="#ffffff" />
 
-        {/* Environment / Fog — near/far track the building so a large plan
-            isn't swallowed by fog and a small one isn't left flat. */}
-        <fog attach="fog" args={['#f4f1ec', span * 1.2 + 6, span * 4 + 20]} />
+        {/* Studio background; fog fades to the same colour so far edges don't go dark. */}
+        {confirmedLayout && <color attach="background" args={[isWalkthrough ? '#e6ecf2' : SCENE_BG]} />}
+        <fog attach="fog" args={[SCENE_BG, span * 1.2 + 6, span * 4 + 20]} />
+
+        {/* Soft contact shadows where walls and doors meet the floor */}
+        {confirmedLayout && (
+          <ContactShadows
+            position={[0, 0.004, 0]}
+            scale={span * 1.3 + 4}
+            resolution={1024}
+            far={wallHeight}
+            blur={2.4}
+            opacity={0.45}
+            color="#3a342c"
+          />
+        )}
 
         {/* Render building or placeholder */}
         {confirmedLayout ? (
@@ -1265,7 +1319,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
               scale={scale}
               wallHeight={wallHeight}
               onSelectWall={setSelectedSurface ? (id, side) => setSelectedSurface({ type: 'wall', id, side }) : null}
-              selectedSurface={selectedSurface}
+              selectedSurface={isWalkthrough || isCinematic ? null : selectedSurface}   // no edit highlights while walking/touring
               surfaceCustomizations={surfaceCustomizations}
               showDoors={showDoors}
               doorOpenPct={isCinematic ? 100 : doorOpenPct}   // the tour walks through doorways, so open them
@@ -1290,17 +1344,17 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
             {/* Per-room floor patches — each room tiles independently, sitting
                 just above the base floor plane. */}
             <RoomFloors
-              rooms={detection?.rooms}
+              rooms={confirmedLayout?.rooms || detection?.rooms}
               cx={cx}
               cy={cy}
               scale={scale}
               onSelectRoom={(id) => {
                 if (isWalkthrough || isCinematic || showcaseMode) return
-                const room = detection?.rooms?.find(r => r.id === id)
+                const room = (confirmedLayout?.rooms || detection?.rooms)?.find(r => r.id === id)
                 const roomType = room?.type && room.type !== 'undefined' ? room.type : null
                 setSelectedSurface({ type: 'room', id, roomType })
               }}
-              selectedSurface={selectedSurface}
+              selectedSurface={isWalkthrough || isCinematic ? null : selectedSurface}   // no edit highlights while walking/touring
               surfaceCustomizations={surfaceCustomizations}
             />
 
@@ -1334,7 +1388,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
         {/* Scene floor grid (hidden in walkthrough mode for immersion) */}
         {!isWalkthrough && !isCinematic && (
           <Grid
-            position={[0, 0, 0]}
+            position={[0, confirmedLayout ? -0.02 : 0, 0]}
             args={[span * 2, span * 2]}
             cellSize={1}
             cellThickness={0.4}
@@ -1356,7 +1410,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
             cx={cx}
             cy={cy}
             scale={scale}
-            rooms={detection?.rooms}
+            rooms={confirmedLayout?.rooms || detection?.rooms}
             active={isWalkthrough}
             furniture={shownFurniture}
           />

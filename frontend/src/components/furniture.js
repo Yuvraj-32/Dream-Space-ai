@@ -86,7 +86,8 @@ export function roomKind(r) {
 
 // ── the planner ────────────────────────────────────────────────────────────
 export function planFurniture(detection, confirmedLayout, scale) {
-  const rooms = detection?.rooms || []
+  // rooms that follow the designer's wall edits when the layout was confirmed, else detection's
+  const rooms = confirmedLayout?.rooms || detection?.rooms || []
   const walls = confirmedLayout?.walls?.length ? confirmedLayout.walls : (detection?.walls || [])
   const openings = confirmedLayout?.openings || detection?.openings || []
   if (!rooms.length || !walls.length || !(scale > 0)) return []
