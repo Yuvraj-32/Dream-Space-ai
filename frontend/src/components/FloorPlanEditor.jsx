@@ -609,10 +609,10 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
             <span>Dimensions{scaleFtPerPx ? ' (ft)' : ''}</span>
           </label>
           <div className="wall-count-badge">
-            <Icon name="wall" size={13} /> {walls.length} walls
-            · <Icon name="door" size={13} /> {openings.filter(o => o.type === 'door').length}
-            · <Icon name="window" size={13} /> {openings.filter(o => o.type !== 'door').length}
-            · <Icon name="room" size={13} /> {liveRooms.rooms.length} rooms
+            <Icon name="wall" size={13} /> {walls.length} walls{' · '}
+            <Icon name="door" size={13} /> {openings.filter(o => o.type === 'door').length}{' · '}
+            <Icon name="window" size={13} /> {openings.filter(o => o.type !== 'door').length}{' · '}
+            <Icon name="room" size={13} /> {liveRooms.rooms.length} rooms
           </div>
         </div>
 
