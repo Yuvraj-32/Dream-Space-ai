@@ -52,3 +52,21 @@ checked against independent evidence: swing arcs, glazing symbols and printed la
 "now" includes the wall-thickness, open-leaf and door/window merge fixes (see CAD_INPUT_PLAN.md). The
 rules alone now get every arc door the referee used to correct, so the referee
 changes nothing on this set. It stays in place as a safety net for unseen drawings.
+
+## Confidence scores (backend/cad/confidence.py)
+
+Every detected door and window gets a score from about a dozen checks (layer, lines, jambs, swing, schedule
+tag...). At 80% or more it is simply added; below that it is added and flagged "to check"; the unlikeliest are
+left out of the plan and offered as suggestions (`possible_openings`). The points per check are measured, not
+chosen: `confidence_data.py practice` and `own` collect the evidence, `fit_confidence.py fit` prints the tables
+to paste, `fit_confidence.py test` scores them. Dec 2026, rules only:
+
+| set (no building shared with practice)  | windows in the plan that are right | real windows left out | doors right    |
+|-----------------------------------------|------------------------------------|-----------------------|----------------|
+| check, 300 tiles (cut-off chosen on it) | 47.5% -> 69.4%                     | 31 of 430             | 98.3% -> 98.4% |
+| fresh, unused buildings (small)         | 44.9% -> 67.7%                     | 2 of 44               | 97.4% -> 97.4% |
+| our 10 plans (part of the fitting)      | 96.6% -> 98.3%                     | 0 of 57               | 98.5% -> 98.5% |
+
+Weak spot: drawings with no window layer at all. Only our own plans taught the score about them, and the few
+such practice tiles were scored badly. The points come from FloorPlanCAD (non-commercial): measure them again
+on owned drawings before selling the app. Seed 99 is still unused.

@@ -94,7 +94,7 @@ Make what we already detect show up correctly, and make every mistake fixable.
 | 2.1 | **Rule fixes for the known misses:** doors without a swing, false windows, labels on the wrong room, furniture labels (wardrobe, dresser) treated as rooms, open spaces closed by railings or a virtual boundary. | Each one is measured on the benchmark. |
 | 2.2 | **Trained detector.** Run the training (Colab notebook or Mac kit), score it, and use it only if it beats the rules. First targets: sliding doors and windows. | Covers drawing styles the rules have never seen. |
 | 2.3 | **More object types from the same training data:** stairs, columns, toilets, sinks, beds, wardrobes. FloorPlanCAD already labels these. | Needed for Stage 3 visuals and for furniture later. |
-| 2.4 | **Confidence flags.** Each door, window and room gets a confidence. The editor highlights the doubtful ones ("check these 3 doors"). | Mistakes get caught in seconds without hunting. |
+| 2.4 | **Confidence flags.** *(CAD doors and windows done Dec 2026; walls and rooms next.)* Each door, window and room gets a confidence. The editor highlights the doubtful ones ("check these 3 doors"). | Mistakes get caught in seconds without hunting. |
 
 ### Stage 3: designer value (2–3 weeks)
 

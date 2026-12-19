@@ -884,6 +884,52 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
   opacity: 1;
 }
 
+/* "N to check" and "Check with Claude" (optional): a button + a panel that drops over the canvas */
+/* anchored to the toolbar, not the button, so it stays on screen when the toolbar wraps */
+.editor-toolbar:has(.review-box) { position: relative; z-index: 20; }
+.review-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  width: 340px;
+  max-width: 90vw;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 14px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+.review-panel.right { right: 14px; }
+.review-panel.left { left: 14px; }
+.review-panel p { margin-top: 6px; color: var(--text-secondary); }
+.review-panel p b { color: var(--text-primary); }
+.review-panel ul { list-style: none; margin-top: 8px; }
+.review-panel li { padding: 8px 0; border-top: 1px solid var(--border); }
+.review-close { float: right; padding: 2px; background: none; border: none; color: var(--text-muted); cursor: pointer; }
+.review-item {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.review-item:hover span { text-decoration: underline; }
+.review-item .icon { flex-shrink: 0; margin-top: 2px; }
+.review-item small { display: block; font-size: 11.5px; color: var(--text-muted); }
+.review-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+.review-busy { display: flex; align-items: center; gap: 10px; }
+.doubt-btn { color: #b45309; }
+.review-panel ul + .review-more, .review-more:not(:first-of-type) { margin-top: 14px; }
+
 .editor-hint {
   display: flex;
   align-items: center;

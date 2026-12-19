@@ -13,7 +13,7 @@ import pickle
 import sys
 import time
 
-from . import ai_assist
+from . import ai_assist, confidence
 from .converter import CadError
 from .layers import ROLES
 from .loader import NAME_TO_M
@@ -96,6 +96,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     # Door / window symbols (blocks). Their lines must not be read as walls.
     member_set = set(members)
     door_blocks, window_blocks, in_symbol = [], [], set()
+    symbol_kind = {}                       # record index -> "door" / "window" (evidence for confidence.py)
     for ins in inserts:
         role = roles.get(ins.layer)
         kind = ("door" if is_door_name(ins.name) or role == "door"
@@ -106,6 +107,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         if not idxs:
             continue
         in_symbol.update(idxs)
+        symbol_kind.update((i, kind) for i in idxs)
         pts = [to_m(*p) for i in idxs for p in ((records[i].bbox[0], records[i].bbox[1]),
                                                    (records[i].bbox[2], records[i].bbox[3]))]
         arcs = [arc_m(records[i].arc) for i in idxs if records[i].arc]
@@ -151,6 +153,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     walls, leaf_walls = drop_leaf_walls(walls, door_arcs)
     wall_info["door_leaf_lines_removed"] = leaves_dropped
     wall_info["door_leaf_walls_removed"] = leaf_walls
+    raw_walls = list(walls)
     walls, openings = find_openings(walls, loose_arcs, door_blocks, window_blocks, window_segs)
     # Windows drawn as plain lines (any layer) leave gaps in the walls: bridge them.
     walls, gap_windows = bridge_windows(walls, all_segs, [(o["x"], o["y"]) for o in openings])
@@ -184,6 +187,13 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     openings = attach_indices(walls, openings)
     rooms = find_rooms(walls, texts, W_m, H_m)
     name_stair_rooms(rooms, all_segs)
+    scene = _scene(records, members, roles, symbol_kind, seg_m, arc_m, raw_walls, walls, rooms, texts)
+    possible = []                          # too unlikely to put in the plan: offered as suggestions
+    for o, e in zip(openings, confidence.evidence_for(openings, scene)):
+        o.update(confidence.score(e))
+        if o["confidence_level"] == "low":
+            possible.append(o)
+    openings = [o for o in openings if o["confidence_level"] != "low"]
 
     def px(x, y):
         return (int(round((x + MARGIN_M) * ppm)), int(round((H_m + MARGIN_M - y) * ppm)))
@@ -194,10 +204,12 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
                        x0, y1, ppm * mpu, MARGIN_M * ppm, MARGIN_M * ppm)
 
     result = _to_schema(walls, openings, rooms, px, ppm, img_w, img_h)
+    result["possible_openings"] = _openings_schema(possible, px, ppm, "possible")
     if not rooms and ai_det is not None and len(ai_det["rooms"]) >= ai_assist.FALLBACK_MIN_ROOMS:
         # Last resort: the rules found no rooms at all (unusual layers or drawing style);
         # the image model's result is in this same pixel space, so it can stand in.
         result = {k: ai_det[k] for k in ("image_size", "walls", "rooms", "openings", "door_arcs")}
+        result["possible_openings"] = []
         ai_stats["fallback"] = True
     ft_per_px = 1.0 / (ppm * 0.3048)
     result["stats"] = {
@@ -210,6 +222,8 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         "openings_detected": len(result["openings"]),
         "doors": sum(1 for o in result["openings"] if o["type"] == "door"),
         "windows": sum(1 for o in result["openings"] if o["type"] == "window"),
+        "openings_to_check": sum(1 for o in result["openings"] if o.get("confidence_level") == "medium"),
+        "openings_suggested": len(result["possible_openings"]),
         "wall_pairing": wall_info,
         "tidy": tidy_stats,
         "units": {"name": units_name or insp["units"]["name"], "metres_per_unit": mpu},
@@ -229,6 +243,24 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     return result
 
 
+def _scene(records, members, roles, symbol_kind, seg_m, arc_m, raw_walls, walls, rooms, texts):
+    """The drawing around the openings, with where each line comes from (confidence.py)."""
+    lines, arcs = [], []
+    for i in members:
+        r = records[i]
+        if r.text or r.kind == "HATCH":
+            continue
+        role = symbol_kind.get(i) or roles.get(r.layer)
+        source = role if role in ("wall", "door", "window") else "other"
+        if r.arc:
+            arcs.append((r.arc, source))
+        elif r.segs:
+            lines.extend((*seg_m(sg), source) for sg in r.segs)
+    arcs = [arc_m(a) + (source,) for a, source in arcs]
+    ends = open_leaf_ends([s[:4] for s in lines], arcs)
+    return confidence.Scene(lines, [a + (e,) for a, e in zip(arcs, ends)], raw_walls, walls, rooms, texts)
+
+
 def _preview_name(cluster_id, roles, mpu, bbox):
     # the bbox is part of the key: cluster ids can point at different drawings after a re-inspect
     key = json.dumps([sorted(roles.items()), mpu, [round(v, 1) for v in bbox]]).encode()
@@ -240,6 +272,33 @@ def _backend_on_path():
     backend = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "backend")
     if backend not in sys.path:
         sys.path.insert(0, backend)
+
+
+def _openings_schema(openings, px, ppm, prefix):
+    out_openings = []
+    for i, o in enumerate(openings):
+        x, y = px(o["x"], o["y"])
+        out_openings.append({
+            "id": f"{prefix}_{i}",
+            "wall_id": f"wall_{o['wall_index']}",
+            "x": x, "y": y,
+            "width_px": round(o["width"] * ppm, 1),
+            "width_m": round(o["width"], 3),
+            "type": o["type"],
+            "confidence": o["confidence"],             # confidence.py: 0..1, high | medium | low, and why
+            "confidence_level": o["confidence_level"],
+            "reasons": o["reasons"],
+            **({"maybe": o["maybe"]} if "maybe" in o else {}),
+        })
+        # Door geometry for 3D (image px): hinge = swing centre, leaf_end = the leaf's tip when
+        # open (which side it opens to), leaves = 2 for a double door. Absent when not known.
+        if o["type"] == "door":
+            if o.get("chord"):
+                out_openings[-1]["hinge"] = list(px(o["chord"][0], o["chord"][1]))
+            if o.get("leaf_end"):
+                out_openings[-1]["leaf_end"] = list(px(*o["leaf_end"]))
+            out_openings[-1]["leaves"] = o.get("leaves", 1)
+    return out_openings
 
 
 def _to_schema(walls, openings, rooms, px, ppm, img_w, img_h):
@@ -261,25 +320,7 @@ def _to_schema(walls, openings, rooms, px, ppm, img_w, img_h):
             "thickness_m": round(w[4], 3),
             "length_ft": round(math.hypot(w[2] - w[0], w[3] - w[1]) / 0.3048, 2),
         })
-    out_openings = []
-    for i, o in enumerate(openings):
-        x, y = px(o["x"], o["y"])
-        out_openings.append({
-            "id": f"opening_{i}",
-            "wall_id": f"wall_{o['wall_index']}",
-            "x": x, "y": y,
-            "width_px": round(o["width"] * ppm, 1),
-            "width_m": round(o["width"], 3),
-            "type": o["type"],
-        })
-        # Door geometry for 3D (image px): hinge = swing centre, leaf_end = the leaf's tip when
-        # open (which side it opens to), leaves = 2 for a double door. Absent when not known.
-        if o["type"] == "door":
-            if o.get("chord"):
-                out_openings[-1]["hinge"] = list(px(o["chord"][0], o["chord"][1]))
-            if o.get("leaf_end"):
-                out_openings[-1]["leaf_end"] = list(px(*o["leaf_end"]))
-            out_openings[-1]["leaves"] = o.get("leaves", 1)
+    out_openings = _openings_schema(openings, px, ppm, "opening")
     out_rooms = []
     for i, r in enumerate(rooms):
         bx, by, bw, bh = r["bbox_m"]

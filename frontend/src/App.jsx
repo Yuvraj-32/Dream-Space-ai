@@ -293,6 +293,7 @@ export default function App() {
               <FloorPlanEditor
                 imageUrl={imageUrl}
                 detection={detection}
+                planSource={detection.preview_url ?? uploadData?.filename}
                 onConfirm={handleConfirmLayout}
               />
             ) : (
