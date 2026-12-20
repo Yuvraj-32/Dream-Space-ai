@@ -125,7 +125,7 @@ new IntersectionObserver(([e]) => document.body.classList.toggle('past', !e.isIn
 // How it works: pre-rendered frames of the plan building itself, driven by scroll.
 const how = document.querySelector('.how'), build = how.querySelector('.build')
 const view = build.querySelector('canvas'), v = view.getContext('2d'), parts = [...build.querySelectorAll('.part')]
-const COUNT = 72, frames = new Array(COUNT)
+const COUNT = 112, BUILT = 71, frames = new Array(COUNT)
 let at = 0, shown = -1, running = false, loading = false
 
 function loadFrames() {
@@ -142,14 +142,23 @@ function loadFrames() {
 }
 
 function drawHouse() {
-  const want = Math.round(Math.min(1, at / 0.9) * (COUNT - 1))
+  const want = Math.round(Math.min(1, at / 0.94) * (COUNT - 1))
   let i = -1
   for (let d = 0; d < COUNT && i < 0; d++) i = frames[want - d] ? want - d : frames[want + d] ? want + d : -1
   if (i < 0 || i === shown) return
   const im = frames[i], w = view.width, h = view.height, up = w / h < 0.8
   const s = up ? (w * 1.06) / im.width : Math.min((w * 0.7) / im.width, (h * 1.04) / im.height)
+  // Beside the words while the house builds, then filling the screen for the walk inside.
+  const fill = Math.max(w / im.width, h / im.height), t = Math.min(1, Math.max(0, (i - BUILT) / 7)), k = t * t * (3 - 2 * t)
+  const mix = (a, b) => a + (b - a) * k, z = s * (fill / s) ** k
+  const x = mix(up ? w / 2 : w * 0.655, w / 2), y = mix(up ? h * 0.63 : h / 2, h / 2)
   v.clearRect(0, 0, w, h)
-  v.drawImage(im, up ? (w - im.width * s) / 2 : w * 0.655 - (im.width * s) / 2, up ? h * 0.63 - (im.height * s) / 2 : (h - im.height * s) / 2, im.width * s, im.height * s)
+  v.drawImage(im, x - (im.width * z) / 2, y - (im.height * z) / 2, im.width * z, im.height * z)
+  if (i > COUNT - 16) {                                                       // shade for the closing words
+    const a = Math.min(1, (i - COUNT + 16) / 10), f = v.createLinearGradient(0, h, up ? 0 : w * 0.28, up ? h * 0.45 : h * 0.4)
+    f.addColorStop(0, `rgba(31,19,12,${0.92 * a})`); f.addColorStop(0.45, `rgba(31,19,12,${0.6 * a})`); f.addColorStop(1, 'rgba(31,19,12,0)')
+    v.fillStyle = f; v.fillRect(0, 0, w, h)
+  }
   shown = i
 }
 

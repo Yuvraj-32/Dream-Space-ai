@@ -54,14 +54,17 @@ a { color: inherit; }
 @media (hover: none) { .hint .touch { display: inline; } .hint .mouse { display: none; } }
 
 /* how it works: a plan builds itself into a house */
-.how { height: 480vh; background: var(--walnut); color: #fbf5ec; }
+.how { height: 760vh; background: var(--walnut); color: #fbf5ec; }
 .build { position: sticky; top: 0; height: 100vh; height: 100svh; min-height: 560px; overflow: hidden; }
 .build canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .part { position: absolute; left: var(--edge); top: 50%; width: min(28vw, 460px); transform: translateY(calc(-50% + 18px)); opacity: 0; visibility: hidden; transition: opacity .35s, transform .5s, visibility .35s; }
 .part.on { opacity: 1; visibility: visible; transform: translateY(-50%); }
 .part h2 { font-size: clamp(38px, 4.7vw, 80px); }
 .part p { margin-top: 22px; color: #dccdbc; }
-.build small { position: absolute; left: var(--edge); bottom: 30px; font-size: 14px; color: #b9a793; }
+.part.inside { top: auto; bottom: 8vh; width: min(44vw, 620px); transform: translateY(18px); }
+.part.inside.on { transform: none; }
+.part.inside p { margin-top: 14px; color: #f0e2d2; }
+.build small { position: absolute; right: var(--edge); bottom: 26px; padding: 5px 11px; border-radius: 3px; background: var(--walnut); font-size: 14px; color: #cdbca9; }
 
 /* one room, three looks: the new one opens from the click */
 .room { display: flex; flex-direction: column; height: 100vh; height: 100svh; min-height: 600px; background: var(--walnut); color: #fbf5ec; }
@@ -160,12 +163,13 @@ footer { background: #24150c; color: #fff3e4; }
   .hero h1 { font-size: clamp(36px, 10.6vw, 92px); }
   .hero p { margin: 14px 0 20px; font-size: 16px; line-height: 1.5; }
   .hint { left: 50%; right: auto; bottom: 20px; transform: translateX(-50%); white-space: nowrap; }
-  .how { height: 420vh; }
+  .how { height: 640vh; }
   .part { top: 96px; right: var(--edge); width: auto; transform: translateY(14px); }
   .part.on { transform: none; }
+  .part.inside { bottom: 60px; width: auto; }
   .part h2 { font-size: clamp(36px, 10vw, 80px); }
   .part p { margin-top: 12px; font-size: 16px; line-height: 1.5; }
-      .build small { bottom: 18px; }
+      .build small { left: calc(var(--edge) - 11px); right: auto; bottom: 14px; }
   .doorway { height: auto; min-height: 0; padding-top: 70px; }
   .doorway canvas { position: static; display: block; height: 118vw; margin-top: -30px; }
   .invite { position: relative; z-index: 1; top: 0; width: auto; padding-right: var(--edge); transform: none; }
