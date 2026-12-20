@@ -2,6 +2,7 @@ import { StrictMode, Component } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
+import { supabase } from './lib/supabase'
 
 class ErrorBoundary extends Component {
   constructor(props) {
@@ -47,10 +48,20 @@ class ErrorBoundary extends Component {
   }
 }
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </StrictMode>,
-)
+const toLogin = () => location.replace('/login/')
+
+async function start() {
+  if (supabase) {
+    const { data } = await supabase.auth.getSession()
+    if (!data.session) return toLogin()
+    supabase.auth.onAuthStateChange((event) => { if (event === 'SIGNED_OUT') toLogin() })
+  }
+  createRoot(document.getElementById('root')).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </StrictMode>,
+  )
+}
+start()

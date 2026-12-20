@@ -127,6 +127,12 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
   gap: 12px;
 }
 
+.account { position: relative; }
+.account-button { width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--text-primary); color: #fff; font-weight: 600; cursor: pointer; }
+.account-menu { position: absolute; right: 0; top: 44px; z-index: 40; display: grid; min-width: 220px; padding: 14px 16px; border-radius: var(--radius-md); background: var(--bg-panel); box-shadow: var(--shadow-lg); }
+.account-menu span { color: var(--text-secondary); overflow-wrap: anywhere; }
+.account-menu button { margin-top: 12px; padding: 12px 0 2px; border: 0; border-top: 1px solid var(--border); background: none; color: inherit; text-align: left; font-weight: 600; cursor: pointer; }
+
 .header-phase {
   display: flex;
   align-items: center;

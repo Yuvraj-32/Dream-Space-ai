@@ -17,6 +17,7 @@
   "dependencies": {
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
+    "@supabase/supabase-js": "^2.120.1",
     "axios": "^1.18.1",
     "konva": "^10.3.0",
     "react": "^19.0.0",

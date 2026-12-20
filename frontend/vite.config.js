@@ -18,7 +18,7 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
-      input: { app: path.resolve(here, 'index.html'), landing: path.resolve(here, 'landing/index.html') },
+      input: { landing: path.resolve(here, 'index.html'), app: path.resolve(here, 'app/index.html'), login: path.resolve(here, 'login/index.html') },
     },
   },
   server: {

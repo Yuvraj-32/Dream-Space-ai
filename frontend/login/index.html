@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Log in | DreamSpace AI</title>
+<meta name="robots" content="noindex" />
+<meta name="referrer" content="strict-origin" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600&family=Marcellus&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="./login.css" />
+</head>
+<body>
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><symbol id="mark" viewBox="0 0 96 96"><path fill="currentColor" fill-rule="evenodd" d="M20 90V34a28 28 0 0 1 56 0v56zM48 29c1.9 13.6 5.2 18.9 17 22.5-11.8 3.6-15.1 8.9-17 22.5-1.9-13.6-5.2-18.9-17-22.5 11.8-3.6 15.1-8.9 17-22.5z"/></symbol>
+<symbol id="google" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.6 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h6a5 5 0 0 1-2.200 3.300v2.800h3.600c2-1.900 3.200-4.700 3.200-8.100z"/><path fill="#34A853" d="M12 23c3 0 5.500-1 7.300-2.700l-3.600-2.800a6.700 6.700 0 0 1-10-3.500H2v2.900A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.700 14a6.600 6.600 0 0 1 0-4.200V7H2a11 11 0 0 0 0 9.900z"/><path fill="#EA4335" d="M12 5.400c1.600 0 3.100.6 4.200 1.600l3.200-3.200A11 11 0 0 0 2 7l3.700 2.900A6.600 6.600 0 0 1 12 5.400z"/></symbol></svg>
+<main class="enter">
+  <div class="form">
+    <a class="brand" href="/"><svg><use href="#mark"/></svg>DreamSpace AI</a>
+    <form id="signup" novalidate hidden>
+      <h1>Create your account</h1>
+      <div class="with-google"><button class="google" type="button"><svg><use href="#google"/></svg>Continue with Google</button><p class="or">or with your email</p></div>
+      <label>Name<input name="name" autocomplete="name" /><em></em></label>
+      <label>Email<input name="email" type="email" autocomplete="email" /><em></em></label>
+      <label>Password<input name="password" type="password" autocomplete="new-password" /><em>At least 8 characters</em></label>
+      <p class="problem" role="alert"></p>
+      <button class="btn" disabled>Create account</button>
+      <p class="alt">Already have one? <a href="#login">Log in</a></p>
+    </form>
+    <form id="login" novalidate hidden>
+      <h1>Welcome back</h1>
+      <div class="with-google"><button class="google" type="button"><svg><use href="#google"/></svg>Continue with Google</button><p class="or">or with your email</p></div>
+      <label>Email<input name="email" type="email" autocomplete="email" /><em></em></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" /><em></em></label>
+      <p class="problem" role="alert"></p>
+      <button class="btn" disabled>Log in</button>
+      <p class="alt"><a href="#link">Email me a login link</a><a href="#reset">Forgot password?</a></p>
+      <p class="alt">New here? <a href="#signup">Create an account</a></p>
+    </form>
+    <form id="link" novalidate hidden>
+      <h1>Log in without a password</h1>
+      <p class="lead">We will email you a link. Open it in this browser and you are in.</p>
+      <label>Email<input name="email" type="email" autocomplete="email" /><em></em></label>
+      <p class="problem" role="alert"></p>
+      <button class="btn" disabled>Send the link</button>
+      <p class="alt"><a href="#login">Use a password instead</a></p>
+    </form>
+    <form id="reset" novalidate hidden>
+      <h1>Choose a new password</h1>
+      <p class="lead">Tell us your email and we will send a link to set a new one.</p>
+      <label>Email<input name="email" type="email" autocomplete="email" /><em></em></label>
+      <p class="problem" role="alert"></p>
+      <button class="btn" disabled>Send the link</button>
+      <p class="alt"><a href="#login">Back to log in</a></p>
+    </form>
+    <form id="new-password" novalidate hidden>
+      <h1>Set your new password</h1>
+      <label>New password<input name="password" type="password" autocomplete="new-password" /><em>At least 8 characters</em></label>
+      <p class="problem" role="alert"></p>
+      <button class="btn" disabled>Save and continue</button>
+    </form>
+    <form id="sent" hidden>
+      <h1 tabindex="-1">Check your email</h1>
+      <p class="lead"></p>
+      <p class="alt"><a href="#login">Back to log in</a></p>
+    </form>
+  </div>
+  <script>
+    // Show the right form at once, before the rest of the code arrives. Someone already logged in goes straight on, so nothing flashes.
+    // The submit buttons stay off until login.js is ready, so a password can never be sent by a plain page submit.
+    (function () {
+      var h = location.hash.slice(1), q = location.search
+      var inside = Object.keys(localStorage).some(function (k) { return /^sb-.*-auth-token$/.test(k) })
+      if (!inside && !/[?&](code|error)=/.test(q)) document.getElementById(/^(signup|login|link|reset)$/.test(h) ? h : 'login').hidden = false
+    })()
+  </script>
+  <canvas class="door" aria-hidden="true"></canvas>
+</main>
+<script type="module" src="./login.js"></script>
+</body>
+</html>

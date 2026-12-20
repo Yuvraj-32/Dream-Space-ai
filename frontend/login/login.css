@@ -1,0 +1,62 @@
+:root { --walnut: #2b1d15; --plaster: #f5f1ea; --white: #fffdf9; --ink: #261c15; --soft: #64564a; --line: #d9cfc1; --clay: #a2431f; --clay-deep: #823416; --brass: #d8b27a; --edge: clamp(20px, 5vw, 88px); }
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--plaster); color: var(--ink); font: 400 17px/1.55 'Albert Sans', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, h2 { font-family: Marcellus, serif; font-weight: 400; line-height: 1.08; letter-spacing: -.015em; text-wrap: balance; }
+h1 { font-size: clamp(38px, 4vw, 62px); }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: inherit; text-underline-offset: 4px; }
+:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
+small { font-size: 15px; color: var(--soft); }
+.brand { display: inline-flex; align-items: center; gap: 10px; font: 400 21px/1 Marcellus, serif; text-decoration: none; }
+.brand svg { width: 28px; height: 28px; color: var(--clay); }
+.btn { display: inline-block; min-height: 50px; padding: 12px 24px; border: 1px solid var(--clay); border-radius: 3px; background: var(--clay); color: #fff; font-weight: 600; text-decoration: none; transition: background .2s, border-color .2s; }
+.btn:hover { background: var(--clay-deep); border-color: var(--clay-deep); }
+.btn.line { background: none; color: var(--ink); border-color: #a89887; }
+.btn.line:hover { border-color: var(--ink); background: none; }
+label { display: block; font-weight: 500; }
+label input:not([type=radio]):not([type=checkbox]) { display: block; width: 100%; min-height: 52px; margin-top: 7px; padding: 0 15px; border: 1px solid #b9ab9a; border-radius: 3px; background: var(--white); }
+label input:focus { outline: 2px solid var(--clay); outline-offset: -1px; border-color: var(--clay); }
+label em { display: block; min-height: 1.5em; margin-top: 4px; font-style: normal; font-weight: 400; font-size: 15px; color: var(--soft); }
+label.bad em { color: #a3210f; } label.bad input { border-color: #a3210f !important; }
+
+/* sign up, log in */
+.enter { display: grid; grid-template-columns: minmax(440px, 1fr) 1.25fr; }
+.form { display: flex; flex-direction: column; padding: 28px var(--edge) 40px; }
+.form form { width: min(420px, 100%); margin: auto 0; padding: 40px 0; }
+.form h1 { margin-bottom: 30px; }
+.form .lead { margin: -12px 0 26px; color: var(--soft); }
+.form label + label { margin-top: 8px; }
+.form .btn { width: 100%; margin-top: 12px; }
+.google { display: flex; justify-content: center; align-items: center; gap: 12px; width: 100%; min-height: 52px; border: 1px solid #b9ab9a; border-radius: 3px; background: #fff; font-weight: 600; }
+.google:hover { border-color: var(--ink); } .google svg { width: 21px; height: 21px; }
+.or { margin: 22px 0 16px; color: var(--soft); }
+.alt { display: flex; gap: 8px 20px; flex-wrap: wrap; margin-top: 20px; }
+.door { width: 100%; height: 100dvh; position: sticky; top: 0; background: #24150c; }
+
+/* On a computer the form always fits the window: its spacing shrinks with the height. */
+@media (min-width: 861px) {
+  .enter { height: 100dvh; overflow: hidden; }
+  .form { height: 100dvh; padding-block: clamp(14px, 3vh, 28px); overflow-y: auto; }
+  .form form { padding: clamp(6px, 2vh, 30px) 0; }
+  .form h1 { font-size: clamp(30px, min(4vw, 6.2vh), 60px); margin-bottom: clamp(10px, 2.7vh, 28px); }
+  .form .lead { margin: 0 0 clamp(12px, 2.6vh, 26px); }
+  .form label input:not([type=checkbox]), .google { min-height: clamp(38px, 5.9vh, 52px); margin-top: clamp(2px, .7vh, 7px); }
+  .form .btn { min-height: clamp(40px, 5.9vh, 52px); padding-block: 6px; margin-top: clamp(4px, 1.1vh, 12px); }
+  .form .or { margin: clamp(7px, 2vh, 22px) 0 clamp(5px, 1.5vh, 16px); }
+  .form .alt { margin-top: clamp(7px, 1.7vh, 20px); }
+  .form label em { margin-top: 2px; font-size: 14px; line-height: 1.35; min-height: 1.35em; }
+  .form label em:empty { min-height: clamp(0px, 1.2vh, 14px); }
+}
+
+form[hidden], [hidden] { display: none !important; }
+.problem:not(:empty) { margin: 8px 0 12px; padding: 11px 14px; border-radius: 3px; background: #f8e2da; color: #7c2410; }
+.problem button { border: 0; padding: 0; background: none; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+.btn:disabled { cursor: default; }
+.btn[aria-busy=true] { opacity: .65; pointer-events: none; }
+@media (max-width: 860px) {
+  .enter { display: flex; flex-direction: column-reverse; justify-content: flex-end; min-height: 100dvh; }
+  .door { position: static; height: 21vh; }
+  .form { padding: 20px var(--edge) 40px; } .form form { width: 100%; margin: 0; padding: 26px 0; } .form h1 { margin-bottom: 20px; } .form .lead { margin-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

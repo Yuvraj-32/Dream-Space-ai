@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DreamSpace AI | Account screens (design)</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600&family=Marcellus&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="./accounts.css" />
+</head>
+<body>
+<!-- Design prototype with sample data: nothing is sent or stored. -->
+<svg width="0" height="0" style="position: absolute" aria-hidden="true"><symbol id="mark" viewBox="0 0 96 96"><path fill="currentColor" fill-rule="evenodd" d="M20 90V34a28 28 0 0 1 56 0v56zM48 29c1.9 13.6 5.2 18.9 17 22.5-11.8 3.6-15.1 8.9-17 22.5-1.9-13.6-5.2-18.9-17-22.5 11.8-3.6 15.1-8.9 17-22.5z"/></symbol>
+<symbol id="google" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.6 12.3c0-.8-.1-1.5-.2-2.3H12v4.3h6a5 5 0 0 1-2.200 3.300v2.800h3.600c2-1.900 3.200-4.700 3.200-8.100z"/><path fill="#34A853" d="M12 23c3 0 5.500-1 7.300-2.700l-3.600-2.800a6.700 6.700 0 0 1-10-3.500H2v2.900A11 11 0 0 0 12 23z"/><path fill="#FBBC05" d="M5.700 14a6.600 6.600 0 0 1 0-4.200V7H2a11 11 0 0 0 0 9.900z"/><path fill="#EA4335" d="M12 5.400c1.600 0 3.100.6 4.200 1.600l3.200-3.200A11 11 0 0 0 2 7l3.700 2.900A6.600 6.600 0 0 1 12 5.400z"/></symbol></svg>
+
+<section class="screen enter" id="signup">
+  <div class="form">
+    <a class="brand" href="/"><svg><use href="#mark"/></svg>DreamSpace AI</a>
+    <form data-go="empty" novalidate>
+      <h1>Create your account</h1>
+      <button class="google" type="button" data-to="empty"><svg><use href="#google"/></svg>Continue with Google</button>
+      <p class="or">or with your email</p>
+      <label>Name<input name="name" autocomplete="off" /></label>
+      <label>Email<input name="email" type="email" autocomplete="off" /><em></em></label>
+      <label>Password<input name="password" type="password" autocomplete="off" /><em>At least 8 characters</em></label>
+      <button class="btn">Create account</button>
+      <p class="alt">Already have one? <a href="#login">Log in</a></p>
+    </form>
+  </div>
+  <canvas class="door" aria-hidden="true"></canvas>
+</section>
+
+<section class="screen enter" id="login">
+  <div class="form">
+    <a class="brand" href="/"><svg><use href="#mark"/></svg>DreamSpace AI</a>
+    <form data-go="project" novalidate>
+      <h1>Welcome back</h1>
+      <button class="google" type="button" data-to="project"><svg><use href="#google"/></svg>Continue with Google</button>
+      <p class="or">or with your email</p>
+      <label>Email<input name="email" type="email" autocomplete="off" /><em></em></label>
+      <label>Password<input name="password" type="password" autocomplete="off" /><em></em></label>
+      <button class="btn">Log in</button>
+      <p class="alt"><a href="#link">Email me a login link</a><a href="#reset">Forgot password?</a></p>
+      <p class="alt">New here? <a href="#signup">Create an account</a></p>
+    </form>
+  </div>
+  <canvas class="door" aria-hidden="true"></canvas>
+</section>
+
+<section class="screen enter" id="link">
+  <div class="form">
+    <a class="brand" href="/"><svg><use href="#mark"/></svg>DreamSpace AI</a>
+    <form data-sent="Open the link on this device and you are in. It works once, for one hour." novalidate>
+      <h1>Log in without a password</h1>
+      <p class="lead">We will email you a link. Open it and you are in.</p>
+      <label>Email<input name="email" type="email" autocomplete="off" /><em></em></label>
+      <button class="btn">Send the link</button>
+      <p class="alt"><a href="#login">Use a password instead</a></p>
+    </form>
+  </div>
+  <canvas class="door" aria-hidden="true"></canvas>
+</section>
+
+<section class="screen enter" id="reset">
+  <div class="form">
+    <a class="brand" href="/"><svg><use href="#mark"/></svg>DreamSpace AI</a>
+    <form data-sent="Open the link in it to choose a new password." novalidate>
+      <h1>Choose a new password</h1>
+      <p class="lead">Tell us your email and we will send a link to set a new one.</p>
+      <label>Email<input name="email" type="email" autocomplete="off" /><em></em></label>
+      <button class="btn">Send the link</button>
+      <p class="alt"><a href="#login">Back to log in</a></p>
+    </form>
+  </div>
+  <canvas class="door" aria-hidden="true"></canvas>
+</section>
+
+<section class="screen home" id="empty">
+  <header><a class="brand" href="#empty"><svg><use href="#mark"/></svg>DreamSpace AI</a><details class="me"><summary aria-label="Your account">A</summary><div><b>Asha Mehta</b><span>asha@example.com</span><a href="#login">Log out</a></div></details></header>
+  <div class="first">
+    <div><h1>Bring in your first plan</h1>
+      <p>Drop the file anywhere on this page, or choose it from your computer.</p>
+      <button class="btn" data-to="editor">Choose a plan</button>
+      <small>JPG, PNG, WebP, BMP, TIFF, DWG or DXF</small></div>
+  </div>
+</section>
+
+<section class="screen home" id="project">
+  <header><a class="brand" href="#project"><svg><use href="#mark"/></svg>DreamSpace AI</a><details class="me"><summary aria-label="Your account">A</summary><div><b>Asha Mehta</b><span>asha@example.com</span><a href="#login">Log out</a></div></details></header>
+  <div class="mine">
+    <a class="cover" href="#editor" aria-label="Open Sample home"><img src="./img/cover.webp" alt="3D model of Sample home" /><span>Open project</span></a>
+    <div class="about">
+      <h1>Sample home</h1>
+      <p>7 rooms, 40 by 28 feet. Edited 20 minutes ago.</p>
+      <h2>Design options</h2>
+      <ul class="options">
+        <li><label><input type="radio" name="o" checked /><i style="background-image:url(/landing/swatch-walnut.webp)"></i><span>Walnut and white<small>Edited 20 minutes ago</small></span></label></li>
+        <li><label><input type="radio" name="o" /><i style="background-image:url(/landing/swatch-oak.webp)"></i><span>Light oak<small>Edited yesterday</small></span></label></li>
+      </ul>
+      <div class="do"><button class="btn" data-open="share">Share with client</button><button class="btn line" data-open="download">Download 3D file</button></div>
+      <p class="quiet"><button data-open="rename">Rename</button><button data-open="replace">Use a different plan</button><button data-open="remove">Delete</button></p>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="editor">
+  <header class="bar"><a class="brand" href="#project" aria-label="Back to my project"><svg><use href="#mark"/></svg></a>
+    <button class="name" data-open="rename">Sample home</button>
+    <label class="pick">Option <select aria-label="Design option"><option>Walnut and white</option><option>Light oak</option></select></label>
+    <button class="plain" data-open="option">Save as new option</button>
+    <span class="saved" role="status">Saved</span>
+    <button class="btn line" data-open="download">Download</button><button class="btn" data-open="share">Share</button></header>
+  <img class="app" src="./img/app.webp" alt="The DreamSpace editor showing the 3D model" />
+</section>
+
+<section class="screen" id="client">
+  <img class="view on" src="./img/client.webp" alt="3D model of the home from outside" /><img class="view" src="./img/inside.webp" alt="View through the front door into the dining room" />
+  <div class="hello"><h1>Sample home</h1><p>Prepared for you by Asha Mehta</p></div>
+  <div class="tools"><button data-view="0" aria-pressed="true">Look around</button><button data-view="1" aria-pressed="false">Walk in</button><button data-view="1" aria-pressed="false">Guided tour</button></div>
+  <a class="made" href="/"><svg><use href="#mark"/></svg>Made with DreamSpace AI</a>
+</section>
+
+<section class="screen off" id="off">
+  <div><svg><use href="#mark"/></svg><h1>This door is closed</h1><p>The designer has switched this link off. Ask them for a new one.</p><a class="btn line" href="/">About DreamSpace AI</a></div>
+</section>
+
+<dialog id="share"><form method="dialog"><h2>Share with your client</h2><p>Anyone with the link can look around and take the tour. They cannot edit, and they never see your original plan file.</p>
+  <label class="switch"><input type="checkbox" checked /><span></span><b>Link is on</b></label>
+  <div class="copy"><input readonly value="dreamspace.example/v/k7Qm2xT9" aria-label="Client link" /><button type="button" class="btn">Copy link</button></div>
+  <p class="foot"><a href="#client">See what your client sees</a><button class="plain">Done</button></p></form></dialog>
+<dialog id="download"><form method="dialog"><h2>Download the 3D file</h2><p>A GLB file with the walls, floors, doors, furniture and finishes of <b>Walnut and white</b>. It opens in Blender and most 3D tools.</p><p class="foot"><button class="plain">Cancel</button><button class="btn">Download GLB</button></p></form></dialog>
+<dialog id="rename"><form method="dialog"><h2>Rename project</h2><label>Project name<input value="Sample home" /></label><p class="foot"><button class="plain">Cancel</button><button class="btn">Save name</button></p></form></dialog>
+<dialog id="option"><form method="dialog"><h2>Save as a new option</h2><p>Your current option stays as it is.</p><label>Option name<input value="Stone floor" /></label><p class="foot"><button class="plain">Cancel</button><button class="btn">Save option</button></p></form></dialog>
+<dialog id="replace"><form method="dialog"><h2>Replace Sample home?</h2><p>You can keep 1 project for now. A new plan takes its place, with both design options and the client link. You can bring the old one back for 30 days.</p><p class="foot"><button class="plain">Keep Sample home</button><button class="btn" data-to="empty">Replace it</button></p></form></dialog>
+<dialog id="remove"><form method="dialog"><h2>Delete Sample home?</h2><p>The client link stops working straight away. You can bring the project back for 30 days.</p><p class="foot"><button class="plain">Keep it</button><button class="btn" data-to="empty">Delete project</button></p></form></dialog>
+
+<nav class="review" aria-label="Design review: jump to a screen"></nav>
+<script type="module" src="./accounts.js"></script>
+</body>
+</html>

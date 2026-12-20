@@ -7,6 +7,7 @@ import DetectionStats from './components/DetectionStats'
 import FloorPlanEditor from './components/FloorPlanEditor'
 import Icon from './components/Icon'
 import Logo, { LogoMark } from './components/Logo'
+import AccountMenu from './components/AccountMenu'
 import CadReviewPanel from '@cad/CadReviewPanel'
 import { cadUrl, detectCad, inspectCad } from '@cad/cadApi'
 import CadProgress from '@cad/CadProgress'
@@ -222,6 +223,7 @@ export default function App() {
               <Icon name="present" size={14} /> Present
             </button>
           )}
+          <AccountMenu />
         </div>
       </header>
 
