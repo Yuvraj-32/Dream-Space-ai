@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DreamSpace AI | Drawn today. Lived in tomorrow.</title>
+    <meta name="description" content="DreamSpace AI turns a 2D floor plan into a 3D home you can walk through, so clients understand the design before work begins." />
+    <meta property="og:title" content="Drawn today. Lived in tomorrow." />
+    <meta property="og:description" content="Turn a 2D floor plan into a 3D home you can walk through." />
+    <!-- Before launch: write the full address here (https://your-domain/landing/share.jpg). WhatsApp and LinkedIn ignore short ones. -->
+    <meta property="og:image" content="/landing/share.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#f2ebdf" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@400;500;600&family=Marcellus&display=swap" rel="stylesheet" />
+    <link rel="preload" as="image" href="/landing/sketch.webp" />
+    <link rel="stylesheet" href="./landing.css" />
+  </head>
+  <body>
+    <a class="skip" href="#how">Skip to how it works</a>
+    <header class="top">
+      <a class="brand" href="#top" aria-label="DreamSpace AI, back to top">
+        <svg viewBox="0 0 96 96" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M20 90V34a28 28 0 0 1 56 0v56zM48 29c1.9 13.6 5.2 18.9 17 22.5-11.8 3.6-15.1 8.9-17 22.5-1.9-13.6-5.2-18.9-17-22.5 11.8-3.6 15.1-8.9 17-22.5z" /></svg>
+        DreamSpace AI
+      </a>
+      <nav aria-label="Main">
+        <a href="#how">How it works</a>
+        <a href="#who">Who it's for</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#questions">Questions</a>
+        <a href="#contact">Contact</a>
+        <a class="login" href="/">Log in</a>
+      </nav>
+      <button class="menu-open" type="button" aria-haspopup="dialog">Menu</button>
+    </header>
+    <dialog class="menu" aria-label="Menu">
+      <button class="menu-close" type="button">Close</button>
+      <nav aria-label="Phone menu">
+        <a href="#how">How it works</a>
+        <a href="#who">Who it's for</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#questions">Questions</a>
+        <a href="#contact">Contact</a>
+      </nav>
+      <a class="btn" href="/">Log in</a>
+    </dialog>
+
+    <main id="top">
+      <section class="hero" aria-label="Introduction">
+        <canvas role="img" aria-label="A pencil drawing of a living room that turns into the real room where you move over it"></canvas>
+        <div class="hero-copy">
+          <h1><span>Drawn today.</span> <span>Lived in tomorrow.</span></h1>
+          <p>DreamSpace AI turns a 2D floor plan into a 3D home you can walk through, so clients understand the design before work begins.</p>
+          <a class="btn" href="/">Start with your plan</a>
+        </div>
+        <button class="hint" type="button"><span class="mouse">Move your mouse over the drawing</span><span class="touch">Draw on the room with your finger</span></button>
+      </section>
+
+      <section class="how" id="how" aria-label="How it works">
+        <div class="build">
+          <canvas role="img" aria-label="A floor plan of a two bedroom home turning into a furnished 3D house"></canvas>
+          <div class="part on" data-from="-1" data-to="0.11">
+            <h2>Start with a flat plan</h2>
+            <p>Bring a photo, a scan or an AutoCAD file. This is a sample we drew.</p>
+          </div>
+          <div class="part" data-from="0.11" data-to="0.45">
+            <h2>DreamSpace reads it</h2>
+            <p>It finds the walls, doors and windows for you. Harder plans can trip it up, so you check and correct the result first.</p>
+          </div>
+          <div class="part" data-from="0.45" data-to="2">
+            <h2>Your client walks in</h2>
+            <p>The house is built to the sizes on the plan, with furniture in the rooms. Walk around in first person or play a guided tour.</p>
+          </div>
+          <small>Design visual. The app's own 3D is simpler.</small>
+        </div>
+      </section>
+
+      <section class="room" aria-label="The same room in three looks">
+        <div class="looks">
+          <picture data-look="walnut" class="on"><source media="(max-aspect-ratio: 4/5)" srcset="/landing/walnut-tall.webp" /><img loading="lazy" src="/landing/day.webp" alt="Living room with walnut panels in daylight" /></picture>
+          <picture data-look="oak"><source media="(max-aspect-ratio: 4/5)" srcset="/landing/oak-tall.webp" /><img loading="lazy" src="/landing/oak.webp" alt="The same living room with light oak panels" /></picture>
+          <picture data-look="evening"><source media="(max-aspect-ratio: 4/5)" srcset="/landing/evening-tall.webp" /><img loading="lazy" src="/landing/evening.webp" alt="The same living room in the evening" /></picture>
+        </div>
+        <div class="choose">
+          <h2>Change your mind in a click</h2>
+          <div class="swatches" role="group" aria-label="Change the room">
+            <button data-set="walnut" aria-pressed="true"><img src="/landing/swatch-walnut.webp" alt="" />Walnut</button>
+            <button data-set="oak" aria-pressed="false"><img src="/landing/swatch-oak.webp" alt="" />Light oak</button>
+            <button data-set="evening" aria-pressed="false"><img src="/landing/swatch-evening.webp" alt="" />Evening</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="who" id="who">
+        <div class="people">
+          <h2>Made for people who explain drawings</h2>
+          <ul>
+            <li class="on"><button data-who="designer" aria-pressed="true">Interior designers</button><p>Talk about the design in the first meeting, not about how to read the plan.</p></li>
+            <li><button data-who="architect" aria-pressed="false">Architects</button><p>Bring your DWG or DXF and check how the spaces feel at eye level.</p></li>
+            <li><button data-who="owner" aria-pressed="false">Homeowners</button><p>Stand in your future home while changing your mind is still free.</p></li>
+          </ul>
+        </div>
+        <div class="scenes">
+          <img loading="lazy" class="on" data-scene="designer" src="/landing/detail.webp" alt="Linen sofa, terracotta cushion and travertine table" />
+          <img loading="lazy" data-scene="architect" src="/landing/sketch.webp" alt="Pencil drawing of a living room" />
+          <img loading="lazy" data-scene="owner" src="/landing/window.webp" alt="Leather lounge chair beside a tall window" />
+        </div>
+      </section>
+
+      <section class="bring">
+        <div class="wrap">
+          <div>
+            <h2>Start with the file you have</h2>
+            <p class="formats">JPG, PNG, WebP, BMP, TIFF, DWG or DXF</p>
+            <p>Clear plans with printed dimensions work best, because those numbers set the real scale.</p>
+          </div>
+          <div>
+            <h2>Soon, keep it and share it</h2>
+            <p class="formats">Being built now</p>
+            <p>Save projects to your account, compare options, send a client a private link, and download the 3D file.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Prices are not decided. To publish one, replace the text in that plan's .price. Plan names and features are drafts. -->
+      <section class="pricing" id="pricing">
+        <div class="wrap">
+          <h2>Choose your sample</h2>
+          <div class="slabs">
+            <article class="linen">
+              <h3>Starter</h3>
+              <p class="for">Try it on one home</p>
+              <ul><li>1 saved project</li><li>Image and AutoCAD plans</li><li>3D walkthrough and guided tour</li><li>Wall and floor finishes</li></ul>
+              <p class="price">Price coming soon</p>
+            </article>
+            <article class="travertine">
+              <h3>Designer</h3>
+              <p class="for">For your client work</p>
+              <ul><li>Everything in Starter</li><li>More saved projects</li><li>Several design options per home</li><li>Private links for clients</li><li>3D file download</li></ul>
+              <p class="price">Price coming soon</p>
+            </article>
+            <article class="walnut">
+              <h3>Studio</h3>
+              <p class="for">For the whole team</p>
+              <ul><li>Everything in Designer</li><li>Projects shared across the team</li><li>One bill for everyone</li></ul>
+              <p class="price">Price coming soon</p>
+            </article>
+          </div>
+          <p class="note">Plans are still being shaped. Saving, sharing and downloads are being built now.</p>
+        </div>
+      </section>
+
+      <section class="questions" id="questions">
+        <div class="wrap">
+          <h2>Questions people ask</h2>
+          <div>
+            <details name="faq"><summary>Does it read every plan correctly?</summary><p>No. Clean plans usually come through well, while rough, low-resolution or unusual ones need corrections. That is why you always review the result in 2D first.</p></details>
+            <details name="faq"><summary>Will my room look like the pictures on this page?</summary><p>Not yet. The rooms here are design visuals made for this website. The app's own 3D is simpler and focuses on correct layout and size. You can change wall and floor finishes there, but not the evening light yet.</p></details>
+            <details name="faq"><summary>Do I need to install anything?</summary><p>No. DreamSpace runs in a web browser.</p></details>
+            <details name="faq"><summary>Can I choose the furniture?</summary><p>Not at the moment. Simple furniture is placed for you according to the type of room, and you can turn it off. Wall and floor finishes are yours to change.</p></details>
+            <details name="faq"><summary>What does it cost?</summary><p>We have not set prices yet. They will appear in the pricing section above.</p></details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer id="contact">
+      <div class="doorway">
+        <canvas role="img" aria-label="An arched walnut door opening onto a warm, bright room"></canvas>
+        <div class="invite">
+          <h2>The door is open</h2>
+          <a class="btn" href="/">Start with your plan</a>
+          <p>Or write to us<br /><a href="mailto:dreamspaceai03@gmail.com">dreamspaceai03@gmail.com</a></p>
+        </div>
+      </div>
+      <div class="base">
+        <a class="brand" href="#top"><svg viewBox="0 0 96 96" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M20 90V34a28 28 0 0 1 56 0v56zM48 29c1.9 13.6 5.2 18.9 17 22.5-11.8 3.6-15.1 8.9-17 22.5-1.9-13.6-5.2-18.9-17-22.5 11.8-3.6 15.1-8.9 17-22.5z" /></svg>DreamSpace AI</a>
+        <nav aria-label="Footer"><a href="#how">How it works</a><a href="#who">Who it's for</a><a href="#pricing">Pricing</a><a href="#questions">Questions</a><a href="/">Log in</a></nav>
+        <span>Made in Ahmedabad, 2026</span>
+      </div>
+    </footer>
+    <script type="module" src="./landing.js"></script>
+  </body>
+</html>

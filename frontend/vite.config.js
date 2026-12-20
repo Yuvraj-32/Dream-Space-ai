@@ -16,6 +16,11 @@ export default defineConfig({
       { find: /^(react|react-dom)(\/.*)?$/, replacement: `${nodeModules}/$1$2` },
     ],
   },
+  build: {
+    rollupOptions: {
+      input: { app: path.resolve(here, 'index.html'), landing: path.resolve(here, 'landing/index.html') },
+    },
+  },
   server: {
     port: 5173,
     fs: { allow: [path.resolve(here, '..')] },
