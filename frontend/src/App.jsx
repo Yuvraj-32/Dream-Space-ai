@@ -8,8 +8,11 @@ import FloorPlanEditor from './components/FloorPlanEditor'
 import Icon from './components/Icon'
 import Logo, { LogoMark } from './components/Logo'
 import AccountMenu from './components/AccountMenu'
+import useSaver from './lib/useSaver'
+import { planFile as fetchPlan, redetect, saveThumbnail } from './lib/projects'
+import { carryFinishes, firstLayout } from './lib/carry'
 import CadReviewPanel from '@cad/CadReviewPanel'
-import { cadUrl, detectCad, inspectCad } from '@cad/cadApi'
+import { cadUrl, detectCad, inspectCad, isCadFile } from '@cad/cadApi'
 import CadProgress from '@cad/CadProgress'
 import './index.css'
 import { API_BASE } from './config'
@@ -21,15 +24,19 @@ const DETECT_ENGINE = 'ml'
 // lengths and room sizes. Adds ~10s the first time (OCR model load).
 const MEASURE = true
 
-export default function App() {
-  const [uploadData,      setUploadData]      = useState(null)
-  const [imageUrl,        setImageUrl]        = useState(null)
-  const [detection,       setDetection]       = useState(null)
+/**
+ * The studio. With accounts it is opened by Workspace, either on a saved `project` or with a new `file`;
+ * without them it runs on its own and keeps nothing.
+ */
+export default function App({ project = null, name = null, file = null, onHome, homeLabel = 'My projects', onCreated, onRename, onAsk, onReopen, onUndo }) {
+  const [uploadData,      setUploadData]      = useState(project ? { original_name: project.planName } : null)
+  const [imageUrl,        setImageUrl]        = useState(project?.imageUrl ?? null)
+  const [detection,       setDetection]       = useState(project?.detection ?? null)
   const [detectLoading,   setDetectLoading]   = useState(false)
-  const [confirmedLayout, setConfirmedLayout] = useState(null)
+  const [confirmedLayout, setConfirmedLayout] = useState(project?.version.recipe.layout?.confirmed ? { ...project.version.recipe.layout, rooms: project.version.recipe.rooms } : null)
   const [detectionError,  setDetectionError]  = useState(null)
   const [showcaseMode,    setShowcaseMode]    = useState(false)
-  const [activeView,      setActiveView]      = useState('3d')
+  const [activeView,      setActiveView]      = useState(project && !project.version.recipe.layout?.confirmed ? 'editor' : '3d')
   const [detectStep,      setDetectStep]      = useState('Idle')
   const [detectStarted,   setDetectStarted]   = useState(null)   // ms timestamp while detecting
   const [detectSecs,      setDetectSecs]      = useState(0)
@@ -58,6 +65,70 @@ export default function App() {
   const [cadError,        setCadError]        = useState(null)
   const [welcomeDrag,     setWelcomeDrag]     = useState(false)
   const uploadRef = useRef(null)
+
+  // ── saving ──
+  const planFile = useRef(null), snapshot = useRef(null)
+  const earlier = project && detection === project.detection ? project.version.recipe : null   // only fits its own plan
+  const [layout, setLayout] = useState(earlier?.layout ?? null)   // {walls, openings, confirmed}, image px, also while unconfirmed
+  const [scene,  setScene]  = useState(earlier?.scene ?? null)
+  const recipe = detection && layout && scene
+    ? { layout, scene, ...(layout.confirmed && confirmedLayout?.rooms ? { rooms: confirmedLayout.rooms } : {}) } : null
+  const { saved, status, problem, start, flush, hold, resume } = useSaver(project, recipe)
+
+  function keep(found, background) {
+    if (!onHome || !planFile.current) return
+    start({ file: planFile.current, detection: found, background, done: onCreated, recipe: { layout: firstLayout(found), scene: scene ?? {} } })
+  }
+
+  // ── reading the same plan again ──
+  const [again, setAgain] = useState('')                          // why it did not work
+  const agreed = useRef(false)
+  function detectAgain() {
+    onAsk('detect', async () => {
+      setAgain('')
+      try {
+        const file = planFile.current ?? await fetchPlan(project), form = new FormData()
+        planFile.current = file
+        form.append('file', file)
+        if (isCadFile(file)) { agreed.current = true; setActiveView('cad'); setCadInspect(null); setCadError(null); setCadLoading(true); setCadFile({ filename: null }) }
+        else { setActiveView('detect'); setDetectLoading(true); setDetectSecs(0); setDetectStarted(Date.now()); setDetectStep('Reading your plan again…') }
+        const { data } = await axios.post(`${API_BASE}/upload`, form)
+        if (isCadFile(file)) { setCadFile(data); setCadInspect(await inspectCad(data.filename)) }
+        else await applyReading((await axios.post(`${API_BASE}/detect/${encodeURIComponent(data.filename)}?engine=${DETECT_ENGINE}&measure=${MEASURE}`)).data)
+      } catch (e) { notAgain(e) } finally { setDetectLoading(false); setDetectStarted(null); setCadLoading(false) }
+    })
+  }
+  function notAgain(e) {
+    console.error('Detect again:', e)
+    setAgain(e.message === 'plan_locked' ? 'This is a different floor plan. Start a new project for it.' : e.message === 'overtaken' ? 'This project was changed in another window. Refresh the page first.' : e.message === 'unsaved' ? 'Your latest changes are not saved yet. Try again when it says Saved.' : 'The plan could not be read again. Nothing has changed. Try again in a moment.')
+    setActiveView(confirmedLayout ? '3d' : 'editor')
+  }
+  /** Puts a new reading in place: corrections start fresh, finishes move to the walls and rooms that are still there. */
+  async function applyReading(found, background) {
+    if (!found.walls?.length) throw new Error('no walls')
+    const version = await hold()
+    if (!version) throw new Error('unsaved')
+    try {
+      const fresh = firstLayout(found)
+      const surfaces = carryFinishes(scene?.surfaces, { walls: layout.walls, rooms: confirmedLayout?.rooms ?? detection.rooms }, { walls: fresh.walls, rooms: found.rooms }, detection.image_size?.width)
+      await redetect({ id: saved.id, version, detection: found, background, recipe: { layout: fresh, scene: { ...scene, surfaces } } })
+    } catch (e) { resume(); throw e }
+    onReopen(saved.id)
+  }
+
+  // a cover picture: once the model stands, and again at most every 20 s while the design changes
+  const coverAt = useRef(0)
+  useEffect(() => {
+    if (status !== 'saved' || !saved || !confirmedLayout || activeView !== '3d') return
+    const t = setTimeout(async () => {
+      const picture = await snapshot.current?.()
+      if (picture) { coverAt.current = Date.now(); saveThumbnail(saved.id, picture).catch((e) => console.warn('Cover picture:', e.message)) }
+    }, Math.max(2500, coverAt.current + 20000 - Date.now()))
+    return () => clearTimeout(t)
+  }, [status, saved, confirmedLayout, activeView])
+
+  const begun = useRef(false)                              // React starts effects twice in development
+  useEffect(() => { if (file && !begun.current) { begun.current = true; uploadRef.current?.handleFile(file) } }, [])
   // 'cad' | 'detect' | 'editor' | '3d'
 
   async function handleCadUpload(data) {
@@ -81,13 +152,23 @@ export default function App() {
   }
 
   async function handleCadGenerate(choice) {
+    if (saved && !agreed.current) { onAsk('detect', () => { agreed.current = true; handleCadGenerate(choice) }); return }
     setCadGenerating(true)
     setCadError(null)
     try {
       const res = await detectCad(cadFile.filename, choice)
+      if (saved) {
+        const picture = await fetch(cadUrl(res.preview_url))
+        if (!picture.ok) throw new Error('The drawing could not be loaded. Try again.')
+        try { await applyReading(res, await picture.blob()) } catch (e) { agreed.current = false; notAgain(e) }
+        return
+      }
       setImageUrl(cadUrl(res.preview_url))
       setDetection(res)
+      setLayout(null)
+      setConfirmedLayout(null)
       setActiveView('editor')
+      fetch(cadUrl(res.preview_url)).then((r) => (r.ok ? r.blob() : null)).then((b) => b && keep(res, b)).catch((e) => console.error('Saving:', e))
     } catch (err) {
       setCadError(err.message)
     } finally {
@@ -95,7 +176,9 @@ export default function App() {
     }
   }
 
-  async function handleUploadSuccess(data, localObjectUrl) {
+  async function handleUploadSuccess(data, localObjectUrl, original) {
+    planFile.current = original
+    setLayout(null)
     if (data.kind === 'cad') return handleCadUpload(data)
     setCadFile(null)
     setCadInspect(null)
@@ -114,6 +197,7 @@ export default function App() {
       const res = await axios.post(`${API_BASE}/detect/${encodeURIComponent(data.filename)}?engine=${DETECT_ENGINE}&measure=${MEASURE}`)
       setDetectStep('Found ' + (res.data.walls?.length ?? 0) + ' walls. Opening the editor…')
       setDetection(res.data)
+      keep(res.data)
 
       // Auto-switch to editor once detection is done
       setActiveView('editor')
@@ -155,19 +239,32 @@ export default function App() {
     : confirmedLayout
     ? `Layout confirmed · ${confirmedLayout.walls.length} walls`
     : detection
-    ? `${detection.walls.length} walls found · review and confirm`
+    ? `${(layout?.walls ?? detection.walls).length} walls · review and confirm`
     : cadInspect
     ? 'Choose the floor plan to use'
     : 'No plan loaded'
 
   const showWelcome = !uploadData && activeView === '3d'
+  const goHome = async () => { await flush(); onHome() }
 
   return (
     <div className={`app ${showcaseMode ? 'showcase-mode' : ''}`}>
       {/* ── Header ── */}
       <header className="header">
         <div className="header-logo">
-          <Logo size={28} />
+          {onHome
+            ? <>
+                <button className="home-link" onClick={goHome} aria-label={`DreamSpace: back to ${homeLabel.toLowerCase()}`}><Logo size={28} /></button>
+                <button className="back-link" onClick={goHome}><Icon name="arrowLeft" size={15} />{homeLabel}</button>
+              </>
+            : <Logo size={28} />}
+          {saved && <button className="project-name" title="Rename" onClick={() => onRename?.(saved)}>{name ?? saved.name}</button>}
+          {onHome && status !== 'none' && (
+            <span className={`save-state ${status}`} role="status" title={problem || undefined}>
+              {{ saving: 'Saving…', saved: 'Saved', error: problem, overtaken: 'Changed in another window.' }[status]}
+              {status === 'overtaken' && <button onClick={() => location.reload()}>Load the latest</button>}
+            </span>
+          )}
         </div>
 
         {/* View tabs */}
@@ -223,7 +320,7 @@ export default function App() {
               <Icon name="present" size={14} /> Present
             </button>
           )}
-          <AccountMenu />
+          <AccountMenu onProjects={onHome && goHome} label={homeLabel} />
         </div>
       </header>
 
@@ -234,7 +331,11 @@ export default function App() {
             ref={uploadRef}
             onUploadSuccess={handleUploadSuccess}
             currentStep={confirmedLayout ? 3 : detection ? 2 : imageUrl || cadFile ? 1 : 0}
-            detectionError={detectionError}
+            detectionError={again || detectionError}
+            opened={project}
+            locked={!!saved}
+            onDetectAgain={busy ? undefined : detectAgain}
+            onUndo={project?.canUndo && !busy ? () => onAsk('undo', async () => { if (await hold()) onUndo(saved.id, resume); else notAgain(new Error('unsaved')) }) : undefined}
           />
           <DetectionStats detection={detection} loading={detectLoading} />
         </aside>
@@ -250,8 +351,9 @@ export default function App() {
                 inspect={cadInspect}
                 generating={cadGenerating}
                 error={cadError}
+                locked={saved ? detection?.stats?.cluster_id : undefined}
                 onGenerate={handleCadGenerate}
-                onCancel={() => { setCadFile(null); setCadInspect(null); setActiveView('3d') }}
+                onCancel={() => { agreed.current = false; setCadFile(null); setCadInspect(null); setActiveView(saved && !confirmedLayout ? 'editor' : '3d') }}
               />
             )}
             {!cadLoading && !cadInspect && cadError && (
@@ -296,6 +398,8 @@ export default function App() {
                 imageUrl={imageUrl}
                 detection={detection}
                 onConfirm={handleConfirmLayout}
+                saved={earlier?.layout}
+                onEdit={setLayout}
               />
             ) : (
               <div className="canvas-empty-state" style={{ margin: 'auto' }}>
@@ -314,6 +418,9 @@ export default function App() {
               confirmedLayout={confirmedLayout}
               showcaseMode={showcaseMode}
               setShowcaseMode={setShowcaseMode}
+              saved={earlier?.scene}
+              onScene={setScene}
+              snapshot={onHome ? snapshot : undefined}
             />
           </div>
 

@@ -39,8 +39,8 @@
   --info:           #2b5c9e;
 
   /* Typography */
-  --font-display:   'Inter', system-ui, sans-serif;
-  --font-body:      'Inter', system-ui, sans-serif;
+  --font-display:   'Marcellus', 'Times New Roman', serif;      /* titles and names */
+  --font-body:      'Albert Sans', system-ui, sans-serif;        /* everything else */
 
   /* Shape & depth */
   --radius-sm:  6px;
@@ -84,8 +84,9 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
 /* ===== HEADER ===== */
 .header {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
+  column-gap: 16px;
   padding: 0 20px;
   height: 56px;
   background: var(--bg-panel);
@@ -279,6 +280,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
   margin-bottom: 12px;
 }
 
+.redetected { padding: 10px 12px; border-top: 1px solid var(--border); background: var(--bg-panel); color: var(--text-secondary); font-size: 13px; }
+.redetected button { border: 0; padding: 0; background: none; color: var(--accent); font-weight: 600; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .upload-title {
   font-size: 14px;
   font-weight: 600;
@@ -504,8 +507,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
 }
 
 .canvas-empty-title {
-  font-size: 16px;
-  font-weight: 600;
+  font: 400 22px/1.2 var(--font-display); letter-spacing: -0.01em;
   color: var(--text-primary);
 }
 
@@ -566,7 +568,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
   align-items: center;
   gap: 10px;
 }
-.busy-title { font-size: 15px; font-weight: 600; }
+.busy-title { font: 400 19px/1.2 var(--font-display); letter-spacing: -0.01em; }
 .busy-sub { font-size: 12.5px; color: var(--text-secondary); }
 
 /* ===== WELCOME (first screen) ===== */
@@ -600,10 +602,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
   margin-bottom: 8px;
 }
 .welcome-title {
-  font-size: 26px;
-  line-height: 1.2;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  font: 400 31px/1.2 var(--font-display); letter-spacing: -0.01em;
   margin-bottom: 10px;
 }
 .welcome-sub {
@@ -939,13 +938,13 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
   gap: 12px;
 }
 .scene-panel-title {
+  font: 400 19px/1.2 var(--font-display); letter-spacing: -0.01em;
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
 }
 .scene-panel-title .icon { color: var(--accent); }
+.scene-label { color: var(--text-secondary); font: 400 21px/1.2 var(--font-display); white-space: nowrap; pointer-events: none; }
 .scene-hint { font-size: 11.5px; color: var(--text-muted); line-height: 1.45; }
 
 .segmented {
@@ -1028,8 +1027,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
 }
 
 .selector-title {
-  font-size: 14px;
-  font-weight: 600;
+  font: 400 18px/1.2 var(--font-display); letter-spacing: -0.01em; white-space: nowrap;
   color: var(--text-primary);
 }
 
@@ -1439,10 +1437,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
   animation: fadeSlideIn 0.5s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .cine-room-name {
-  font-weight: 650;
-  font-size: 22px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font: 400 29px/1.2 var(--font-display); letter-spacing: 0.01em;
+  text-transform: capitalize;
   color: #ffffff;
 }
 .cine-room-dims {
@@ -1521,7 +1517,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
   max-width: 1080px;
   margin: 0 auto;
 }
-.cad-review-title { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+.cad-review-title { font: 400 27px/1.2 var(--font-display); letter-spacing: -0.01em; }
 .cad-review-sub { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
 
 .panel-card {
@@ -1535,11 +1531,10 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
 .panel-card.error   { background: var(--error-soft);   border-color: #f6cfca; color: var(--error);   font-size: 13px; }
 
 .panel-card-title {
+  font: 400 19px/1.2 var(--font-display); letter-spacing: -0.01em;
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 14px;
-  font-weight: 600;
 }
 .panel-card-num {
   width: 22px;
@@ -1624,16 +1619,13 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
 .brand { display: inline-flex; align-items: center; gap: 9px; }
 .brand-mark { color: var(--accent); flex-shrink: 0; }
 .brand-name {
-  font-family: 'Sora', 'Inter', sans-serif;
-  font-weight: 700;
-  font-size: 18px;
-  letter-spacing: -0.04em;
+  font: 400 21px/1.2 var(--font-display); letter-spacing: -0.01em;
   color: var(--text-primary);
   display: inline-flex;
   align-items: center;
 }
 .brand-ai {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-body);
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.03em;

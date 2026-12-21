@@ -161,6 +161,17 @@ export function getCustomMaterialDef(id) {
   return rec ? toDef(rec) : null
 }
 
+/** The stored upload itself, so a saved project can keep a copy of it. */
+export const exportRecord = (id) => _records.get(id) || null
+
+/** Put back an upload that came with a saved project, under its original id. */
+export async function importRecord(rec) {
+  const record = { rev: 0, ...rec, sourceId: 'local' }
+  await SOURCES.local.add(record).catch(() => {})      // still usable this session if the browser refuses storage
+  _records.set(record.id, record)
+  bump()
+}
+
 export function listCustomMaterials() {
   return [..._records.values()].sort((a, b) => a.createdAt - b.createdAt).map(toDef)
 }

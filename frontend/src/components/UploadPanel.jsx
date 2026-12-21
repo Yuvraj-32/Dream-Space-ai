@@ -17,11 +17,11 @@ export const ACCEPT = 'image/jpeg,image/png,image/bmp,image/tiff,image/webp,.dwg
  * Sidebar upload + progress panel. The parent can also hand it a file (e.g. one
  * dropped on the welcome screen) through the ref: uploadRef.current.handleFile(file).
  */
-const UploadPanel = forwardRef(function UploadPanel({ onUploadSuccess, currentStep, detectionError }, ref) {
+const UploadPanel = forwardRef(function UploadPanel({ onUploadSuccess, currentStep, detectionError, opened, locked, onDetectAgain, onUndo }, ref) {
   const [dragging, setDragging]   = useState(false)
-  const [preview,  setPreview]    = useState(null)
-  const [isCad,    setIsCad]      = useState(false)
-  const [fileName, setFileName]   = useState(null)
+  const [preview,  setPreview]    = useState(opened ? (opened.cad ? 'cad' : opened.imageUrl) : null)
+  const [isCad,    setIsCad]      = useState(!!opened?.cad)
+  const [fileName, setFileName]   = useState(opened?.planName ?? null)
   const [status,   setStatus]     = useState(null)
   const [loading,  setLoading]    = useState(false)
   const [localStep, setLocalStep] = useState(0)
@@ -45,7 +45,7 @@ const UploadPanel = forwardRef(function UploadPanel({ onUploadSuccess, currentSt
   }, [detectionError])
 
   function handleFile(file) {
-    if (!file) return
+    if (!file || locked) return                                  // a saved project keeps its plan
     setFileName(file.name)
     // CAD files aren't images: no blob preview (App shows drawing thumbnails instead).
     const cad = isCadFile(file)
@@ -68,7 +68,7 @@ const UploadPanel = forwardRef(function UploadPanel({ onUploadSuccess, currentSt
       setStatus(null)
       setLocalStep(1)
       // Pass both server response AND the local blob URL to parent
-      onUploadSuccess?.(data, objectUrl)
+      onUploadSuccess?.(data, objectUrl, file)
     } catch (err) {
       const msg = err.response?.data?.error ?? err.response?.data?.detail ?? err.message
       setStatus({ type: 'error', title: 'Upload failed', detail: msg })
@@ -106,11 +106,15 @@ const UploadPanel = forwardRef(function UploadPanel({ onUploadSuccess, currentSt
                 type="button"
                 className="btn btn-ghost btn-sm"
                 style={{ marginLeft: 'auto' }}
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => (locked ? onDetectAgain() : fileInputRef.current?.click())}
+                disabled={locked && !onDetectAgain}
               >
-                Replace
+                {locked ? 'Detect again' : 'Replace'}
               </button>
             </div>
+            {locked && onUndo && (
+              <div className="redetected">This plan was read again. <button type="button" onClick={onUndo}>Bring back my earlier version</button></div>
+            )}
           </div>
         ) : (
           <div

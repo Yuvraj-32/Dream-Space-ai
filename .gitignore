@@ -47,3 +47,6 @@ Thumbs.db
 # ── Nested clones / installers / scratch downloads ──────
 Dream-Space-ai-Disha/
 *.exe
+
+# private settings (database password, secret keys)
+backend/.env

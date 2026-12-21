@@ -2,6 +2,7 @@ import { StrictMode, Component } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
+import Workspace from './Workspace.jsx'
 import { supabase } from './lib/supabase'
 
 class ErrorBoundary extends Component {
@@ -59,7 +60,7 @@ async function start() {
   createRoot(document.getElementById('root')).render(
     <StrictMode>
       <ErrorBoundary>
-        <App />
+        {supabase ? <Workspace /> : <App />}
       </ErrorBoundary>
     </StrictMode>,
   )

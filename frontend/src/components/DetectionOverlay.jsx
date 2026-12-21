@@ -90,7 +90,7 @@ export default function DetectionOverlay({ imageUrl, detection }) {
                 textAnchor="middle"
                 fontSize="14"
                 fill={op.type === 'door' ? '#2f7d5b' : '#a8650f'}
-                fontFamily="Inter, sans-serif"
+                fontFamily="'Albert Sans', sans-serif"
               >
                 {op.type === 'door' ? 'D' : 'W'}
               </text>

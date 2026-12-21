@@ -177,7 +177,8 @@ function GridLayer({ stageW, stageH, visible }) {
 }
 
 /* ─── Main Editor ────────────────────────────────────────────── */
-export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
+/** `saved` is an earlier edit of this detection ({walls, openings, confirmed}, image px); `onEdit` reports every change the same way. */
+export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved, onEdit }) {
   const containerRef  = useRef(null)
   const stageRef      = useRef(null)
   const [stageSize,   setStageSz]   = useState({ w: 800, h: 600 })
@@ -218,8 +219,8 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
     const ry = stageSize.h / image_size.height
 
     if (lastDetection.current !== detection) {
-      // First time loading this detection: initialize from original detection data
-      setWalls((dWalls || []).map(w => ({
+      // First time loading this detection: start from the saved edit if there is one, else from what was detected
+      setWalls((saved?.walls || dWalls || []).map(w => ({
         id:   w.id,
         x1:   Math.round(w.x1 * rx),
         y1:   Math.round(w.y1 * ry),
@@ -231,7 +232,10 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
       })))
 
       const dWallById = new Map((dWalls || []).map(w => [w.id, w]))
-      setOpenings((dOpenings || []).map(o => ({
+      setConfirmed(!!saved?.confirmed)
+      // new walls and openings must not reuse an id that is already taken
+      for (const it of [...(saved?.walls || []), ...(saved?.openings || [])]) nextId.current = Math.max(nextId.current, (Number(/_new_(\d+)$/.exec(it.id)?.[1]) || 0) + 1)
+      setOpenings(saved ? saved.openings.map(o => ({ ...o, x: Math.round(o.x * rx), y: Math.round(o.y * ry), orig: { x: o.x, y: o.y } })) : (dOpenings || []).map(o => ({
         id:       o.id,
         wallId:   o.wall_id,
         x:        Math.round(o.x * rx),
@@ -270,6 +274,12 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
     prevScaleRatio.current = { x: rx, y: ry }
     setScaleRatio({ x: rx, y: ry })
   }, [detection, stageSize.w, stageSize.h])
+
+  /* ── report edits, so they can be saved before they are confirmed ── */
+  useEffect(() => {
+    if (lastDetection.current !== detection || !walls.length) return
+    onEdit?.({ walls: toImageWalls(walls, scaleRatio), openings: toImageOpenings(openings, scaleRatio), confirmed })
+  }, [walls, openings, confirmed])
 
   /* ── keyboard: Delete selected wall ───────────────────────── */
   useEffect(() => {
@@ -675,7 +685,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
                   {(name || size) && (
                     <KonvaText x={c.x * rxR - 60} y={c.y * ryR - 7} width={120} align="center"
                       text={[name, size].filter(Boolean).join(' · ')} fontSize={10}
-                      fill="rgba(58,48,38,0.75)" fontFamily="Inter, sans-serif" />
+                      fill="rgba(58,48,38,0.75)" fontFamily="'Albert Sans', sans-serif" />
                   )}
                 </Group>
               )
@@ -741,7 +751,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm }) {
                           fontSize={11}
                           fontStyle={isMain ? 'bold' : 'normal'}
                           fill={isSel ? '#ffffff' : '#1f1c18'}
-                          fontFamily="Inter, sans-serif"
+                          fontFamily="'Albert Sans', sans-serif"
                           padding={3}
                         />
                       </Label>

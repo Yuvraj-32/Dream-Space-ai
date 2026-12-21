@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect, useMemo } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { OrbitControls, Grid, Text, PointerLockControls, ContactShadows } from '@react-three/drei'
+import { OrbitControls, Grid, Html, PointerLockControls, ContactShadows } from '@react-three/drei'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
@@ -121,17 +121,7 @@ function PlaceholderBuilding() {
 
 /* ─── Floating label above box ────────────────────────────── */
 function SceneLabel({ text }) {
-  return (
-    <Text
-      position={[0, 3.2, 0]}
-      fontSize={0.22}
-      color="#8c8478"
-      anchorX="center"
-      anchorY="middle"
-    >
-      {text}
-    </Text>
-  )
+  return <Html position={[0, 3.2, 0]} center zIndexRange={[5, 0]}><div className="scene-label">{text}</div></Html>
 }
 
 /* ─── Animated ground grid ring ───────────────────────────── */
@@ -920,17 +910,37 @@ function RendererSetup() {
   return null
 }
 
+/** Hands out a small picture of the model, for the project's cover. */
+function Snapshot({ to, ready }) {
+  const { gl, scene, camera } = useThree()
+  useEffect(() => {
+    to.current = !ready ? null : () => new Promise((resolve) => {
+      const { width, height } = gl.domElement
+      if (!width || !height) return resolve(null)
+      gl.render(scene, camera)                          // the drawing buffer is only readable right after a render
+      const c = document.createElement('canvas'), k = Math.min(1, 1200 / width)
+      c.width = width * k; c.height = height * k
+      c.getContext('2d').drawImage(gl.domElement, 0, 0, c.width, c.height)
+      c.toBlob(resolve, 'image/webp', 0.82)
+    })
+    return () => { to.current = null }
+  }, [gl, scene, camera, ready, to])
+  return null
+}
+
 /* ─── Main Canvas Wrapper ────────────────────────────────────── */
-export default function SceneCanvas({ uploadData, detection, confirmedLayout, showcaseMode, setShowcaseMode }) {
+/** `saved` holds the finishes and settings of an earlier visit to this detection; `onScene` reports them as they change.
+ *  `snapshot` (a ref) is given a function that returns a picture of the model. */
+export default function SceneCanvas({ uploadData, detection, confirmedLayout, showcaseMode, setShowcaseMode, saved, onScene, snapshot }) {
   const [isWalkthrough, setIsWalkthrough] = useState(false)
   const [isCinematic, setIsCinematic] = useState(false)
   const [selectedSurface, setSelectedSurface] = useState(null)
-  const [surfaceCustomizations, setSurfaceCustomizations] = useState({})
+  const [surfaceCustomizations, setSurfaceCustomizations] = useState(saved?.surfaces || {})
   const [cineCaption, setCineCaption] = useState(null)   // {name, dims} during reveals
-  const [wallHeight, setWallHeight] = useState(3.0)      // live-adjustable ceiling height (m)
-  const [showDoors, setShowDoors] = useState(true)       // toggle door leaf visibility
-  const [doorOpenPct, setDoorOpenPct] = useState(0)       // 0 = closed, 100 = fully open
-  const [showFurniture, setShowFurniture] = useState(true) // auto-placed static furniture
+  const [wallHeight, setWallHeight] = useState(saved?.wallHeight ?? 3.0)      // live-adjustable ceiling height (m)
+  const [showDoors, setShowDoors] = useState(saved?.showDoors ?? true)       // toggle door leaf visibility
+  const [doorOpenPct, setDoorOpenPct] = useState(saved?.doorOpenPct ?? 0)       // 0 = closed, 100 = fully open
+  const [showFurniture, setShowFurniture] = useState(saved?.showFurniture ?? true) // auto-placed static furniture
 
   // Extent of the BUILDING in image pixels — the walls, not the whole image.
   // A plan usually sits inside a margin of whitespace, title block and
@@ -986,13 +996,19 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
   // fogged out every other.
   const span = Math.max(floor_w, floor_h) || 10
 
-  // Reset FPP and materials state if layout changes or is reset
+  // Leave walking and selection when the layout changes. Finishes stay: walls keep their ids through a correction.
   useEffect(() => {
     setIsWalkthrough(false)
     setIsCinematic(false)
     setSelectedSurface(null)
-    setSurfaceCustomizations({})
   }, [confirmedLayout])
+
+  // A different plan starts with bare walls.
+  const plan = useRef(detection)
+  useEffect(() => {
+    if (plan.current && detection !== plan.current) setSurfaceCustomizations({})
+    plan.current = detection
+  }, [detection])
 
   // Reset selection when showcase modes change
   useEffect(() => {
@@ -1023,12 +1039,15 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
 
   // Build the cinematic tour keyframes (door-aware path + room reveals)
   // Doors the guided tour can start from (best guess first); the user can override.
-  const [tourEntranceId, setTourEntranceId] = useState(null)
+  const [tourEntranceId, setTourEntranceId] = useState(saved?.tourEntranceId ?? null)
   const tourEntrances = useMemo(
     () => (confirmedLayout ? listEntrances(detection, confirmedLayout, scale) : []),
     [detection, confirmedLayout, scale]
   )
-  useEffect(() => { setTourEntranceId(null) }, [confirmedLayout])
+  useEffect(() => { setTourEntranceId((id) => (tourEntrances.some((e) => e.id === id) ? id : null)) }, [tourEntrances])
+  useEffect(() => {
+    onScene?.({ surfaces: surfaceCustomizations, wallHeight, showDoors, doorOpenPct, showFurniture, tourEntranceId })
+  }, [surfaceCustomizations, wallHeight, showDoors, doorOpenPct, showFurniture, tourEntranceId])
   // Static furniture for recognised rooms (plan metres; see furniture.js).
   const furniture = useMemo(
     () => (confirmedLayout ? planFurniture(detection, confirmedLayout, scale) : []),
@@ -1262,6 +1281,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
         style={{ background: 'transparent' }}
       >
         <RendererSetup />
+        {snapshot && <Snapshot to={snapshot} ready={!!confirmedLayout && !isWalkthrough && !isCinematic && !showcaseMode} />}
         {detection?.stats?.engine === 'cad_vector' && <CameraFit longM={buildingLongM} />}
 
         {/* Lighting — honest daylight, no coloured lights, so a designer sees the true

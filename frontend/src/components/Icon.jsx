@@ -18,6 +18,7 @@ const PATHS = {
   checkCircle: <><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></>,
   alert: <><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></>,
   x: <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>,
+  arrowLeft: <><path d="M19 12H5" /><path d="m11 6-6 6 6 6" /></>,
   arrowRight: <><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></>,
   cursor: <path d="m4 4 7 17 2.5-7.5L21 11z" />,
   pen: <><path d="M3 21 21 3" /><circle cx="3" cy="21" r="1.5" /><circle cx="21" cy="3" r="1.5" /></>,

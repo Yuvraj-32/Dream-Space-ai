@@ -14,7 +14,9 @@ const KIND_CHIP = {
   other_drawing: 'chip-neutral',
 }
 
-export default function CadReviewPanel({ inspect, generating, error, onGenerate, onCancel }) {
+/** `locked`: the drawing this project was made from. Only that one is offered; another plan needs its own project. */
+export default function CadReviewPanel({ inspect: all, generating, error, onGenerate, onCancel, locked }) {
+  const inspect = useMemo(() => (locked ? { ...all, clusters: all.clusters.filter((c) => c.id === locked) } : all), [all, locked])
   const suggested = inspect.clusters.find((c) => c.suggested)
   const [clusterId, setClusterId] = useState((suggested || inspect.clusters[0])?.id)
   const [roles, setRoles] = useState(() =>
@@ -61,7 +63,8 @@ export default function CadReviewPanel({ inspect, generating, error, onGenerate,
       )}
 
       <div className="panel-card">
-        <div className="panel-card-title"><span className="panel-card-num">1</span> Choose the floor plan</div>
+        <div className="panel-card-title"><span className="panel-card-num">1</span> {locked ? 'Your floor plan' : 'Choose the floor plan'}</div>
+        {!locked && all.clusters.length > 1 && <div className="cad-review-sub">This project will be for the plan you choose. It cannot be changed later.</div>}
         <div className="cad-grid">
           {inspect.clusters.map((c) => (
             <button
