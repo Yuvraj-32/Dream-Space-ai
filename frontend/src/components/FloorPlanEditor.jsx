@@ -5,6 +5,7 @@ import Icon from './Icon'
 import ClaudeCheck from './ClaudeCheck'
 import DoubtPanel from './DoubtPanel'
 import { doubtOf, inPlan, SETTLED } from './openingDoubts'
+import { isSliding, slidingPanels, switchStyle } from './slidingDoor'
 import { updateRooms } from '../geometry/roomsFromWalls'
 
 /* ─── constants ─────────────────────────────────────────────── */
@@ -111,6 +112,7 @@ function toImageOpenings(openings, ratio) {
    the designer can flip it). */
 function doorSwing(o, wall) {
   const out = { hinge_end: 'start', swing_side: 1, leaves: o.leaves || 1, swing_known: false }
+  if (o.door_style) out.door_style = o.door_style                  // 'sliding'; hinged when absent
   if (!wall || !o.hinge) return out
   const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1, L = Math.hypot(dx, dy) || 1
   const ux = dx / L, uy = dy / L
@@ -145,6 +147,15 @@ function swingOutline(op, wall, ax, ay, bx, by) {
     if (leaves === 2) pts.push(hx, hy)                   // back to the hinge before the second leaf
   }
   return pts
+}
+
+/* A sliding door's panels: one line each, on either side of the wall bar. */
+function panelLines(op, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1
+  return slidingPanels(op.leaves).map(({ from, to, track }) => {
+    const ox = (-dy / L) * 7 * track, oy = (dx / L) * 7 * track
+    return [ax + dx * from + ox, ay + dy * from + oy, ax + dx * to + ox, ay + dy * to + oy]
+  })
 }
 
 /* ─── BackgroundImage ─────────────────────────────────────────── */
@@ -447,6 +458,10 @@ export default function FloorPlanEditor({ imageUrl, detection, planSource, onCon
     setOpenings(os => os.map(o => o.id === id ? { ...o, ...SETTLED } : o))
   }
 
+  function switchDoorStyle(id) {
+    setOpenings(os => os.map(o => o.id === id ? { ...switchStyle(o, o.width_px / (metresToImagePx(1) ?? 100)), ...SETTLED } : o))
+  }
+
   // Next way the door can hang: hinge at the other end, or opening to the other side.
   // (Double doors only change side.)
   function flipSwing(id) {
@@ -601,6 +616,16 @@ export default function FloorPlanEditor({ imageUrl, detection, planSource, onCon
             </button>
           )}
           {selectedOpening?.type === 'door' && !confirmed && (
+            <button
+              id="tool-door-style"
+              className="tool-btn"
+              onClick={() => switchDoorStyle(selectedOpening.id)}
+              title="Change between a sliding door and a hinged door"
+            >
+              <Icon name="door" size={14} /> Make it {isSliding(selectedOpening) ? 'hinged' : 'sliding'}
+            </button>
+          )}
+          {selectedOpening?.type === 'door' && !isSliding(selectedOpening) && !confirmed && (
             <button
               id="tool-flip-swing"
               className="tool-btn"
@@ -814,7 +839,10 @@ export default function FloorPlanEditor({ imageUrl, detection, planSource, onCon
                         fill={DOUBT_COLOR} fontFamily="Inter, sans-serif" listening={false} />
                     </>
                   )}
-                  {op.type === 'door' && !op.possible && (
+                  {isSliding(op) && !op.possible && panelLines(op, ax, ay, bx, by).map((pts, i) => (
+                    <Line key={i} points={pts} stroke={color} strokeWidth={2.5} listening={false} />
+                  ))}
+                  {op.type === 'door' && !isSliding(op) && !op.possible && (
                     <Line points={swingOutline(op, wall, ax, ay, bx, by)} stroke={color}
                       strokeWidth={1.2} opacity={op.swing_known === false ? 0.45 : 0.85}
                       dash={op.swing_known === false ? [3, 3] : undefined} listening={false} />

@@ -60,13 +60,15 @@ def table(data, checks, y, w):
 
 
 def fit():
-    for name, kind, checks, want in (("DOOR_POINTS", "door", C.DOOR_CHECKS, None),
+    for name, kind, checks, want in (("DOOR_POINTS", "door", C.DOOR_CHECKS, False),
+                                     ("SLIDING_POINTS", "door", C.SLIDING_CHECKS, True),
                                      ("SHARED_POINTS", "window", C.WINDOW_CHECKS, "shared"),
                                      ("SEPARATE_POINTS", "window", C.SEPARATE_WINDOW_CHECKS, "separate"),
                                      ("PLAIN_POINTS", "window", C.PLAIN_WINDOW_CHECKS, "plain"),
                                      ("REALLY_DOOR_POINTS", "window", C.WINDOW_CHECKS, None)):
         ours = rows("own", kind)
-        data = [d for d in rows("practice", kind) + ours if want is None or C.style(d[0]) == want]
+        data = [d for d in rows("practice", kind) + ours if want is None
+                or (d[0]["sliding"] if kind == "door" else C.style(d[0])) == want]
         y = np.array([t.startswith("door") if name == "REALLY_DOOR_POINTS" else t == "ok" for _, t, _ in data], float)
         mine = {id(d[0]) for d in ours}
         w = np.array([OWN_WEIGHT if id(d[0]) in mine else 1.0 for d in data])
@@ -93,7 +95,8 @@ def test():
             right = sum(t == "ok" for _, t, _ in data)
             print(f"\n{which}, all {kind}s: in the plan {len(data)} -> {len(kept)}, of those right "
                   f"{right / len(data):.1%} -> {sum(kept) / len(kept):.1%}; right ones left out {right - sum(kept)} of {right}")
-            for title, sel in (("doors", data),) if kind == "door" else [
+            for title, sel in (("hinged doors", [d for d in data if not d[0].get("sliding")]),
+                                ("sliding doors", [d for d in data if d[0].get("sliding")])) if kind == "door" else [
                     (f"windows, {s}", [d for d in data if C.style(d[0]) == s]) for s in ("shared", "separate", "plain")]:
                 if not sel:
                     continue

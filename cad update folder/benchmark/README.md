@@ -63,10 +63,46 @@ to paste, `fit_confidence.py test` scores them. Dec 2026, rules only:
 
 | set (no building shared with practice)  | windows in the plan that are right | real windows left out | doors right    |
 |-----------------------------------------|------------------------------------|-----------------------|----------------|
-| check, 300 tiles (cut-off chosen on it) | 47.5% -> 69.4%                     | 31 of 430             | 98.3% -> 98.4% |
-| fresh, unused buildings (small)         | 44.9% -> 67.7%                     | 2 of 44               | 97.4% -> 97.4% |
+| check, 300 tiles (cut-off chosen on it) | 59.5% -> 79.2%                     | 7 of 422              | 98.1% -> 98.1% |
+| fresh, unused buildings (small)         | 60.3% -> 81.5%                     | 0 of 44               | 98.2% -> 98.2% |
 | our 10 plans (part of the fitting)      | 96.6% -> 98.3%                     | 0 of 57               | 98.5% -> 98.5% |
 
 Weak spot: drawings with no window layer at all. Only our own plans taught the score about them, and the few
 such practice tiles were scored badly. The points come from FloorPlanCAD (non-commercial): measure them again
 on owned drawings before selling the app. Seed 99 is still unused.
+
+## Sliding doors (backend/cad/sliding.py)
+
+A window's lines run the full width; a sliding door is drawn as thin closed panels that each cover part of it,
+either at stepped depths or end to end beside a track line. Windows drawn that way become doors
+(`door_style: "sliding"`), and ones standing in an empty wall gap are added. Before this every one was missed.
+A door that closes the space between two side walls brings its own wall piece, but only when it is drawn on a
+door or window layer: shower screens and wardrobe fronts are drawn the same way.
+Limits tuned on the practice tiles; the layer condition comes from two false doors on our own plans:
+
+| set (no building shared with practice) | sliding doors found | called sliding but aren't |
+|----------------------------------------|---------------------|---------------------------|
+| check, 300 tiles                       | 127 of 145          | 4                         |
+| fresh, unused buildings (small)        | 14 of 18            | 0                         |
+| our 10 plans                           | 0 of 1              | 0                         |
+
+Our one missed door (nitin_sf, bedroom to balcony) is a plain opening with one line through it, exactly like a
+window. Also missed: single panels with an arrow, and doors with no detected wall beside them.
+
+## Doors with other swings (backend/cad/swings.py)
+
+Doors read as windows turned out not to lack a swing: theirs just isn't a 90 degree arc of 0.5-1.3 m. They are drawn
+half open (45 or 60 degrees) or have small leaves (shafts, cupboards, the small half of an unequal double door). The
+proof asked for is the leaf, a line from the arc's centre to one of its ends. A lone leaf under 0.5 m must also be on
+a door or window layer (rounded corners look the same), and one in a window twice its width is an opening sash.
+A leaf of 1.3-1.8 m (any sweep) is kept only with wall in line on both sides of its doorway.
+
+| set (no building shared with practice) | hinged doors found | doors that aren't there |
+|----------------------------------------|--------------------|-------------------------|
+| check, 300 tiles                       | 618 -> 726 of 880  | 12 -> 15                |
+| fresh, unused buildings (small)        | 65 -> 78 of 92     | 1 -> 1                  |
+| our 10 plans                           | 66 -> 66 of 69     | 1 -> 1                  |
+
+Found = each real door matched to at most one detected door. Still missed on check (154): about 86 cubicle, shower,
+cupboard and shaft doors with no wall on the wall layer to stand in, 36 drawn without an arc (15 a bare leaf, 14 folding
+zigzags), 13 wide leaves with a free end, 8 shallow arcs without a leaf in one building, and a few others.

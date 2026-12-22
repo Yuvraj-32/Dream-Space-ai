@@ -19,6 +19,7 @@ if (typeof window !== 'undefined') {
 import Icon from './Icon'
 import { buildCinematicTour, listEntrances } from './cinematicTour'
 import { planFurniture, furnitureObstaclesPx, furnitureFocusPx } from './furniture'
+import { isSliding, slidingPanels } from './slidingDoor'
 import Furniture3D from './Furniture3D'
 import MaterialSelector from './MaterialSelector'
 import { DEFAULT_MATERIAL_ID, DEFAULT_FLOOR_MATERIAL_ID } from '../materials/registry'
@@ -239,6 +240,7 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
           hinge_end: op.hinge_end,
           swing_side: op.swing_side,
           leaves: op.leaves,
+          door_style: op.door_style,
         }
       })
       .filter((op) => op.t1 < length && op.t2 > 0)
@@ -343,7 +345,34 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
           // swinging to the side it opens to (editor: hinge_end / swing_side; defaults: hinge
           // at the start edge, opening to the wall's +normal side). doorOpenPct 0 = closed,
           // 100 = ~80 deg open.
-          if (showDoors) {
+          if (showDoors && isSliding(op)) {
+            // Glass panels in slim frames on two tracks; doorOpenPct slides them past each other.
+            const span = seg_len - 0.08, panel_h = door_height - 0.05, f = 0.045
+            const off = Math.min(wall_thickness * 0.2, 0.035)
+            slidingPanels(op.leaves, (doorOpenPct || 0) / 100).forEach(({ from, to, track }, pi) => {
+              const w = (to - from) * span
+              const t = op.t1 + 0.04 + ((from + to) / 2) * span
+              meshes.push(
+                <group
+                  key={`${wall.id}-door-panel-${op.id}-${pi}`}
+                  position={[p1x + t * ux - uz * off * track, panel_h / 2 + 0.01, p1z + t * uz + ux * off * track]}
+                  rotation={[0, -angle, 0]}
+                >
+                  <mesh>
+                    <boxGeometry args={[w - f, panel_h - f, 0.012]} />
+                    <meshStandardMaterial color="#aae6ff" transparent opacity={0.35} roughness={0.1} metalness={0.9} />
+                  </mesh>
+                  {[[-(w - f) / 2, 0, f, panel_h], [(w - f) / 2, 0, f, panel_h],
+                    [0, (panel_h - f) / 2, w, f], [0, -(panel_h - f) / 2, w, f]].map(([x, y, bw, bh], bi) => (
+                    <mesh key={bi} castShadow position={[x, y, 0]}>
+                      <boxGeometry args={[bw, bh, 0.035]} />
+                      <meshStandardMaterial color="#3d4145" roughness={0.45} metalness={0.5} />
+                    </mesh>
+                  ))}
+                </group>
+              )
+            })
+          } else if (showDoors) {
             const leaves = (op.leaves || 1) > 1 ? 2 : 1
             const leaf_w = Math.max(0.1, (seg_len - 0.09) / leaves)
             const leaf_h = door_height - 0.03

@@ -23,6 +23,8 @@ from .openings import attach_indices, find_openings, is_door_name, is_window_nam
 from .pipeline import INSPECT_VERSION, inspect_file, session_dir
 from .render import render_preview
 from .rooms import find_rooms, name_stair_rooms
+from .sliding import place_sliding
+from .swings import place_swings
 from .tidy import tidy_walls
 from .walls import build_walls
 
@@ -115,6 +117,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
 
     wall_segs, wall_arcs, window_segs, loose_arcs, texts = [], [], [], [], []
     all_segs = []  # every straight line, any layer: evidence for window gaps
+    opening_segs = []  # lines on a door or window layer
     symbol_segs = []  # lines inside door/window symbols: not wall/window evidence, but they show leaves
     for i in members:
         r = records[i]
@@ -131,6 +134,8 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
             loose_arcs.append(arc_m(r.arc))  # openings.py checks it really swings from a wall
         if not r.segs:
             continue
+        if role in ("door", "window") and r.kind != "ARC":
+            opening_segs.extend(seg_m(s) for s in r.segs)
         if role == "wall":
             if r.kind == "ARC":
                 wall_arcs.append(arc_m(r.arc))
@@ -158,6 +163,10 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     # Windows drawn as plain lines (any layer) leave gaps in the walls: bridge them.
     walls, gap_windows = bridge_windows(walls, all_segs, [(o["x"], o["y"]) for o in openings])
     openings = openings + gap_windows
+    # Doors drawn half open, or with small leaves: no quarter circle for find_openings to read.
+    walls, openings, _ = place_swings(walls, openings, raw_walls, all_arcs, all_segs + symbol_segs,
+                                      opening_segs + symbol_segs)
+    walls, openings, sliding = place_sliding(walls, openings, raw_walls, all_segs + symbol_segs, opening_segs)
     walls, tidy_stats = tidy_walls(walls, openings)   # fixtures/stair blobs/stubs out, open corners closed
 
     ppm = TARGET_LONG_PX / (max(W_m, H_m) + 2 * MARGIN_M)
@@ -179,7 +188,10 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         if ai_det is not None:
             ai_doors = [(o["x"] / ppm - MARGIN_M, H_m + MARGIN_M - o["y"] / ppm)
                         for o in ai_det["openings"] if o["type"] == "door"]
-            openings, moved = ai_assist.referee_doors(openings, door_arcs, ai_doors)
+            settled = [o for o in openings if o.get("sliding") or o.get("part_swing")]   # their doorway is certain
+            rest = [o for o in openings if not (o.get("sliding") or o.get("part_swing"))]
+            openings, moved = ai_assist.referee_doors(rest, door_arcs, ai_doors)
+            openings = openings + settled
             ai_stats = {"used": True, "doors_moved": moved, "model_seconds": ai_det.get("seconds")}
         else:
             ai_stats = {"used": False, "reason": "image model not available"}
@@ -221,6 +233,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         "rooms_detected": len(result["rooms"]),
         "openings_detected": len(result["openings"]),
         "doors": sum(1 for o in result["openings"] if o["type"] == "door"),
+        "sliding_doors": sum(1 for o in result["openings"] if o.get("door_style") == "sliding"),
         "windows": sum(1 for o in result["openings"] if o["type"] == "window"),
         "openings_to_check": sum(1 for o in result["openings"] if o.get("confidence_level") == "medium"),
         "openings_suggested": len(result["possible_openings"]),
@@ -298,6 +311,8 @@ def _openings_schema(openings, px, ppm, prefix):
             if o.get("leaf_end"):
                 out_openings[-1]["leaf_end"] = list(px(*o["leaf_end"]))
             out_openings[-1]["leaves"] = o.get("leaves", 1)
+            if o.get("sliding"):
+                out_openings[-1].update(door_style="sliding", leaves=max(2, o["panels"]))
     return out_openings
 
 

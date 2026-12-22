@@ -156,13 +156,16 @@ def evidence(op, scene, others=()):
     own = [a for a in swings if min(
         math.hypot((a[0] + a[4]) / 2 - x, (a[1] + a[5]) / 2 - y),
         math.hypot((a[0] + a[6]) / 2 - x, (a[1] + a[7]) / 2 - y)) <= max(0.35, half * 0.75)]
+    if op.get("part_swing"):                            # swings.py read it from an arc that isn't a quarter circle
+        hinge = op["chord"][:2]
+        own = [(*a[:9], 0) for a in scene.arcs if a[3] >= 25 and math.hypot(a[0] - hinge[0], a[1] - hinge[1]) <= 0.02]
     swing_near = min((math.hypot(a[0] - x, a[1] - y) for a in swings), default=9.0)
     best = min(own, key=lambda a: math.hypot(a[0] - x, a[1] - y)) if own else None
 
     tag = min(((math.hypot(tx - x, ty - y), kind) for tx, ty, kind in scene.tags), default=(9.0, None))
 
     return {
-        "type": op["type"], "width": round(width, 3), "thick": round(thick, 3), "leaves": op.get("leaves", 1),
+        "type": op["type"], "sliding": bool(op.get("sliding")), "panel_steps": op.get("panel_steps", 0), "width": round(width, 3), "thick": round(thick, 3), "leaves": op.get("leaves", 1),
         "lines": len(cover), "full_lines": sum(c >= 0.9 for c in cover.values()),
         "part_lines": sum(0.3 <= c <= 0.8 for c in cover.values()),
         "inner_lines": sum(c >= 0.3 and abs(k * OFFSET_STEP) < thick / 2.0 - 0.02 for k, c in cover.items()),
@@ -227,28 +230,38 @@ DOOR_CHECKS = {
     "same_room": (lambda e: e["same_room"], "the same room is on both sides", None),
     "crowded": (lambda e: e["near_opening"] < 0.6, "very close to another opening", None),
 }
+# A sliding door has no swing or leaf; it was recognised by its panels (sliding.py).
+SLIDING_CHECKS = {
+    "opening_layer": (lambda e: max(e["cover_window"], e["cover_door"]) >= 0.5, None, "it isn't on a door or window layer"),
+    "both_jambs": (lambda e: e["caps"] == 2, None, "the opening's ends aren't closed"),
+    "far_jamb": (lambda e: e["jamb_far"] > 0.4, "one side doesn't reach a wall", None),
+    "narrow": (lambda e: e["width"] < 0.75, "very narrow for a sliding door", None),
+}
 
 # Points, from `python fit_confidence.py fit`. "base" is where every opening starts.
-DOOR_POINTS = {       # 2427 doors, 2313 yes
-    "base": 1.38, "both_jambs": 1.73, "no_jamb": -1.09, "leaf": 0.87, "opening_layer": 1.48, "door_tag": 0.35,
-    "window_tag": -0.69, "narrow": -0.94, "solid_wall": 0.4, "many_lines": -1.34, "off_wall": 0.24, "far_jamb":
-    -0.96, "same_room": 0.55, "crowded": -1.6}
-SHARED_POINTS = {       # 2333 windows, 1022 yes
-    "base": -4.95, "window_layer": 2.87, "window_tag": 3.18, "door_tag": -0.6, "five_lines": 4.06, "four_lines":
-    1.7, "glass_inside": 1.09, "panel_lines": -0.2, "both_jambs": -0.03, "no_jamb": 0.05, "swing_here": -1.02,
-    "swing_close": -0.39, "crowded": -0.15, "between_rooms": -0.93, "solid_wall": -0.77, "narrow": 0.36}
-SEPARATE_POINTS = {       # 513 windows, 230 yes
-    "base": -1.87, "window_layer": 1.97, "window_tag": 0.73, "door_tag": -1.59, "glass_inside": 1.55,
-    "panel_lines": -1.95, "both_jambs": 0.13, "no_jamb": 0.34, "swing_here": -0.8, "swing_close": -0.95,
-    "crowded": -1.04, "between_rooms": -0.22, "solid_wall": -0.53, "narrow": -0.97}
-PLAIN_POINTS = {       # 237 windows, 29 yes
-    "base": -3.9, "glass_inside": 2.81, "both_jambs": 2.61, "no_jamb": -0.96, "swing_here": -0.04,
-    "swing_close": -1.33, "crowded": -0.96, "solid_wall": -0.12, "narrow": -0.16}
-REALLY_DOOR_POINTS = {       # 3083 windows, 953 yes
-    "base": -1.19, "window_layer": 1.32, "window_tag": -2.96, "door_tag": 0.59, "five_lines": -4.22,
-    "four_lines": -1.67, "glass_inside": -1.05, "panel_lines": 0.35, "both_jambs": 1.01, "no_jamb": -0.21,
-    "swing_here": 1.89, "swing_close": 1.22, "crowded": 0.1, "between_rooms": 0.34, "solid_wall": -1.07,
-    "narrow": 0.23}      # for a "window": is it a door (usually a sliding one)?
+DOOR_POINTS = {       # 2902 doors, 2787 yes
+    "base": 1.34, "both_jambs": 1.82, "no_jamb": -1.12, "leaf": 1.0, "opening_layer": 1.47,
+    "door_tag": 0.32, "window_tag": -0.82, "narrow": -0.6, "solid_wall": 0.32, "many_lines": -1.32,
+    "off_wall": 0.2, "far_jamb": -0.9, "same_room": 0.08, "crowded": -1.77}
+SLIDING_POINTS = {       # 579 doors, 550 yes
+    "base": 0.64, "opening_layer": 2.54, "both_jambs": 0.56, "far_jamb": -0.51, "narrow": -0.46}
+SHARED_POINTS = {       # 1814 windows, 1048 yes
+    "base": -4.44, "window_layer": 3.46, "window_tag": 2.15, "door_tag": -0.91, "five_lines": 2.88,
+    "four_lines": 1.09, "glass_inside": 0.94, "panel_lines": -0.08, "both_jambs": 0.69, "no_jamb": -0.09,
+    "swing_here": -0.94, "swing_close": -0.54, "crowded": -0.18, "between_rooms": -0.63,
+    "solid_wall": -1.24, "narrow": 0.1}
+SEPARATE_POINTS = {       # 354 windows, 197 yes
+    "base": -1.14, "window_layer": 2.67, "window_tag": -0.59, "door_tag": -0.38, "glass_inside": 0.77,
+    "panel_lines": -0.07, "both_jambs": 0.78, "no_jamb": -0.06, "swing_here": -0.71, "swing_close": -1.55,
+    "crowded": -1.16, "between_rooms": -0.16, "solid_wall": -0.98, "narrow": -1.17}
+PLAIN_POINTS = {       # 208 windows, 29 yes
+    "base": -2.92, "glass_inside": 1.88, "both_jambs": 2.83, "no_jamb": -1.04, "swing_here": -0.04,
+    "swing_close": -1.52, "crowded": -1.06, "solid_wall": -0.19, "narrow": -0.33}
+REALLY_DOOR_POINTS = {       # 2376 windows, 262 yes
+    "base": -2.86, "window_layer": 0.3, "window_tag": -1.25, "door_tag": 0.83, "five_lines": -2.46,
+    "four_lines": -1.19, "glass_inside": -0.19, "panel_lines": -0.82, "both_jambs": 0.18, "no_jamb": 0.63,
+    "swing_here": 1.65, "swing_close": 2.16, "crowded": 0.32, "between_rooms": 0.23, "solid_wall": -0.13,
+    "narrow": 0.45}      # for a "window": is it a door after all?
 
 HIGH = 0.8                   # at least this: sure, nothing to check
 # Below this an opening is only suggested, not put in the plan. Gentler where windows have their own
@@ -263,7 +276,7 @@ def style(e):
 
 def _tables(e):
     if e["type"] == "door":
-        return DOOR_CHECKS, DOOR_POINTS
+        return (SLIDING_CHECKS, SLIDING_POINTS) if e.get("sliding") else (DOOR_CHECKS, DOOR_POINTS)
     return {"shared": (WINDOW_CHECKS, SHARED_POINTS), "separate": (SEPARATE_WINDOW_CHECKS, SEPARATE_POINTS),
             "plain": (PLAIN_WINDOW_CHECKS, PLAIN_POINTS)}[style(e)]
 

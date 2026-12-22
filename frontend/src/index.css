@@ -781,6 +781,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
 }
 
 .toolbar-divider { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
