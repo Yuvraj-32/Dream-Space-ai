@@ -120,7 +120,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         arcs = [arc_m(records[i].arc) for i in idxs if records[i].arc]
         (door_blocks if kind == "door" else window_blocks).append({"arcs": arcs, "points": pts})
 
-    wall_segs, wall_arcs, window_segs, loose_arcs, texts = [], [], [], [], []
+    wall_segs, wall_arcs, window_segs, loose_arcs, texts, names = [], [], [], [], [], []
     all_segs = []  # every straight line, any layer: evidence for window gaps
     opening_segs = []  # lines on a door or window layer
     symbol_segs = []  # lines inside door/window symbols: not wall/window evidence, but they show leaves
@@ -128,6 +128,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         r = records[i]
         if r.text:
             texts.append((*to_m(*r.center), r.text))
+            names.append((*to_m(*(r.middle or r.center)), r.text))
         if i in in_symbol:
             if r.segs and r.kind != "ARC":
                 symbol_segs.extend(seg_m(sg) for sg in r.segs)
@@ -205,7 +206,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
             ai_stats = {"used": False, "reason": "image model not available"}
 
     openings = attach_indices(walls, openings)
-    rooms = find_rooms(walls, texts, W_m, H_m)
+    rooms = find_rooms(walls, names, W_m, H_m, openings, all_segs)
     name_stair_rooms(rooms, all_segs)
     scene = _scene(records, members, roles, symbol_kind, seg_m, arc_m, raw_walls, walls, rooms, texts)
     possible = []                          # too unlikely to put in the plan: offered as suggestions

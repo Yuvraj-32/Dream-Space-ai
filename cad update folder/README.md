@@ -59,3 +59,7 @@ image-pipeline regression suite, which must stay green.
   which step is running. Exporting just the floor plan as DXF is much faster.
 - Room names come from the drawing's own text. Rooms with no label stay `undefined`, apart from
   a few documented fallbacks (stairs, the biggest unlabelled space, shower stalls beside a bath).
+- A terrace, balcony or parking space with no walls is found only when its name is printed inside it and the
+  drawing's lines close around it.
+- After an edit, the editor recalculates the rooms it touches with its own, older rules
+  (`frontend/src/geometry/roomsFromWalls.js`), so an edited room can be split again.

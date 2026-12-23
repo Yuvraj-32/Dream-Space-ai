@@ -66,7 +66,7 @@ def _subtract(interval, covered):
     return pieces
 
 
-def pair_faces(segs):
+def pair_faces(segs, any_thickness=False):
     """Nearest-partner pairing of parallel face lines -> (pieces, paired_len, total_len).
     A piece is (x1, y1, x2, y2, thickness) in metres."""
     lines = [_Line(*s) for s in segs if math.hypot(s[2] - s[0], s[3] - s[1]) >= MIN_SEG]
@@ -107,7 +107,7 @@ def pair_faces(segs):
     capped = _cap_finder(segs)
     # A pair whose ends are joined by short cap lines is a closed wall outline: a wall whatever its
     # thickness, even when that thickness is too rare to show up as a histogram mode.
-    usable = [[c for c in cands if _near_mode(abs(c[0]), modes) or capped(lines[i], lines[c[3]])]
+    usable = [[c for c in cands if any_thickness or _near_mode(abs(c[0]), modes) or capped(lines[i], lines[c[3]])]
               for i, cands in enumerate(all_cand)]
     for i, a in enumerate(lines):
         cand = sorted(usable[i], key=lambda c: abs(c[0]))
@@ -222,6 +222,64 @@ def _thickness_modes(all_cand, bin_m=0.01, window=2, min_share=0.08, min_len_m=2
 
 def _near_mode(t, modes, tol=0.025):
     return any(abs(t - m) <= tol for m in modes)
+
+
+THIN_MAX_T = 0.13                  # partitions thinner than the drawing's usual walls: up to this
+THIN_MIN_LEN = 0.4
+THIN_REACH = 0.12                  # how close an end must come to what it is built against
+
+
+def thin_partitions(segs, walls):
+    """Partitions of an unusual thickness (a store or toilet boxed off with 10 cm walls in a house of 15 and
+    23 cm ones). Too few to show up among the drawing's thicknesses, so pair_faces leaves them out along with
+    accidental pairs. A partition is built between other walls: a run of such pieces is kept only when every
+    one of its ends meets a wall or the next piece, and it meets the walls in two places."""
+    lines = [s for s in segs if not _inside_wall(s, walls)]
+    if not lines or not walls:
+        return []
+    pieces, _, _, _ = pair_faces(lines, any_thickness=True)
+    runs = [w for w in merge_collinear([p for p in pieces if p[4] <= THIN_MAX_T])
+            if math.hypot(w[2] - w[0], w[3] - w[1]) >= max(THIN_MIN_LEN, 4 * w[4])]
+    runs = [w for w in _drop_stairs(runs) if not _inside_wall(w[:4], walls)]
+
+    def meets(px, py, w):
+        dx, dy = w[2] - w[0], w[3] - w[1]
+        u = max(0.0, min(1.0, ((px - w[0]) * dx + (py - w[1]) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(px - w[0] - u * dx, py - w[1] - u * dy) <= w[4] / 2.0 + THIN_REACH
+
+    while True:                                # an end that meets nothing takes its piece away, and so on
+        kept = [w for i, w in enumerate(runs)
+                if all(any(meets(x, y, v) for v in walls) or any(meets(x, y, v) for j, v in enumerate(runs) if j != i)
+                       for x, y in ((w[0], w[1]), (w[2], w[3])))]
+        if len(kept) == len(runs):
+            break
+        runs = kept
+    out, left = [], list(runs)
+    while left:                                # pieces that meet each other are one partition
+        group = [left.pop()]
+        for w in group:
+            near = [v for v in left if any(meets(x, y, v) for x, y in ((w[0], w[1]), (w[2], w[3])))
+                    or any(meets(x, y, w) for x, y in ((v[0], v[1]), (v[2], v[3])))]
+            left = [v for v in left if v not in near]
+            group += near
+        ends = [(x, y) for w in group for x, y in ((w[0], w[1]), (w[2], w[3])) if any(meets(x, y, v) for v in walls)]
+        if any(math.hypot(a[0] - b[0], a[1] - b[1]) >= THIN_MIN_LEN for a in ends for b in ends):
+            out += group
+    return out
+
+
+def _inside_wall(s, walls):
+    """A line lying within a wall or on its face, for most of its length."""
+    L = math.hypot(s[2] - s[0], s[3] - s[1])
+    for w in walls:
+        lw = _Line(*w[:4])
+        if L < 1e-9 or abs((s[2] - s[0]) * lw.uy - (s[3] - s[1]) * lw.ux) > 0.05 * L:
+            continue
+        off = abs(((s[0] + s[2]) / 2 - w[0]) * lw.nx + ((s[1] + s[3]) / 2 - w[1]) * lw.ny)
+        t1, t2 = sorted((s[k] - w[0]) * lw.ux + (s[k + 1] - w[1]) * lw.uy for k in (0, 2))
+        if off <= w[4] / 2.0 + 0.02 and min(lw.L, t2) - max(0.0, t1) >= 0.6 * L:
+            return True
+    return False
 
 
 def merge_collinear(walls):
@@ -392,5 +450,8 @@ def build_walls(segs, arcs):
     walls = [w for w in walls if math.hypot(w[2] - w[0], w[3] - w[1]) >= max(0.15, 1.5 * w[4])]
     walls = extend_to_junctions(walls)
     walls = merge_collinear(walls)
-    return walls, {"mode": mode, "pair_coverage": round(coverage, 2), "curved_pieces": len(curved),
+    thin = thin_partitions(segs, walls) if mode == "double_line" else []
+    if thin:
+        walls = extend_to_junctions(walls + thin)
+    return walls, {"mode": mode, "thin_partitions": len(thin), "pair_coverage": round(coverage, 2), "curved_pieces": len(curved),
                    "thickness_modes_m": [round(m, 3) for m in modes]}

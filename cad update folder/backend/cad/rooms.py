@@ -14,7 +14,8 @@ import sys
 import cv2
 import numpy as np
 
-from .vocab import room_type_for
+from .spaces import join_pieces, outlined_room
+from .vocab import names_furniture, room_type_for
 
 RES = 50                 # px per metre (2 cm)
 CLOSE_M = 0.20           # close wall gaps up to this (not doorways)
@@ -120,8 +121,28 @@ def _corner_gap(walls, info, i, px, py):
     return best
 
 
-def find_rooms(walls, texts, width_m, height_m):
-    """walls: [(x1,y1,x2,y2,t)] m; texts: [(x, y, text)] m.
+LABEL_REACH_M = 0.8      # a name's text starts on or behind a wall: look this far along it for its room
+
+
+def _label_pixels(texts, labels, to_px):
+    """[(px, py, x, y, text)] for each room name: where its room is. The drawing gives the point a text starts
+    at, which can lie on the wall beside the room; the text itself runs into it."""
+    H, W = labels.shape
+    out = []
+    for x, y, text in texts:
+        if not room_type_for(text):
+            continue
+        for d in [0.0] + [s * k * 0.1 for s in (1, -1) for k in range(1, int(LABEL_REACH_M * 10) + 1)]:
+            px, py = to_px(x + d, y)
+            if 0 <= px < W and 0 <= py < H and labels[py, px] > 0:
+                out.append((px, py, x, y, text))
+                break
+    return out
+
+
+def find_rooms(walls, texts, width_m, height_m, openings=(), lines=()):
+    """walls: [(x1,y1,x2,y2,t)] m; texts: [(x, y, text)] m; openings: doors and windows; lines: every line
+    of the drawing (for rooms without walls, see spaces.outlined_room).
     Returns rooms with polygons in metres."""
     W = int(math.ceil((width_m + 2 * MARGIN_M) * RES))
     H = int(math.ceil((height_m + 2 * MARGIN_M) * RES))
@@ -131,36 +152,44 @@ def find_rooms(walls, texts, width_m, height_m):
     canvas = np.zeros((H, W), np.uint8)
     for x1, y1, x2, y2, t in walls:
         cv2.line(canvas, to_px(x1, y1), to_px(x2, y2), 255, max(2, int(round(t * RES))))
+    k = max(3, int(round(CLOSE_M * RES)) | 1)
+    box = cv2.getStructuringElement(cv2.MORPH_RECT, (k, k))
+    open_plan = cv2.morphologyEx(canvas, cv2.MORPH_CLOSE, box)
     for x1, y1, x2, y2 in seal_gaps(walls):
         cv2.line(canvas, to_px(x1, y1), to_px(x2, y2), 255, 3)
-    k = max(3, int(round(CLOSE_M * RES)) | 1)
-    closed = cv2.morphologyEx(canvas, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (k, k)))
+    closed = cv2.morphologyEx(canvas, cv2.MORPH_CLOSE, box)
 
-    n, labels, stats, cents = cv2.connectedComponentsWithStats(cv2.bitwise_not(closed), connectivity=4)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.bitwise_not(closed), connectivity=4)
+    names = [(px, py, room_type_for(t)) for px, py, _, _, t in _label_pixels(texts, labels, to_px)
+             if not names_furniture(t)]
+    around = [(dx, dy) for dx in (-0.35, 0, 0.35) for dy in (-0.35, 0, 0.35)]
+    doors = [[to_px(o["x"] + dx, o["y"] + dy) for dx, dy in around] for o in openings if o["type"] == "door"]
+    labels = join_pieces(labels, stats, (closed > 0) & (open_plan == 0), names, doors, RES, MIN_ROOM_M2)
+    _add_outlined(labels, closed, walls, texts, lines, to_px)
+    named_at = _label_pixels(texts, labels, to_px)
+
     rooms = []
-    for lb in range(1, n):
-        x, y, w, h, area = (int(v) for v in stats[lb])  # plain ints: results go to JSON
-        if x == 0 or y == 0 or x + w >= W or y + h >= H:
-            continue  # touches the canvas edge: that's outside the building
-        area_m2 = area / (RES * RES)
+    for lb in (int(v) for v in np.unique(labels) if v):
+        mask = (labels == lb).astype(np.uint8)
+        x, y, w, h = cv2.boundingRect(mask)
+        area_m2 = int(mask.sum()) / (RES * RES)
         if area_m2 < MIN_ROOM_M2:
             continue
-        mask = (labels == lb).astype(np.uint8)
         cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         cnt = max(cnts, key=cv2.contourArea)
         approx = cv2.approxPolyDP(cnt, 0.03 * RES, True)
         if len(approx) < 3:
             continue
-        cx_m, cy_m = to_m(float(cents[lb][0]), float(cents[lb][1]))
+        ys, xs = np.nonzero(mask)
+        cx_m, cy_m = to_m(float(xs.mean()), float(ys.mean()))
         named = []
-        for tx, ty, text in texts:
-            px, py = to_px(tx, ty)
-            if 0 <= px < W and 0 <= py < H and labels[py, px] == lb and room_type_for(text):
+        for px, py, tx, ty, text in named_at:
+            if labels[py, px] == lb:
                 has_dims = parse_label_dims_ft(text) is not None
-                named.append((not has_dims, math.hypot(tx - cx_m, ty - cy_m), text))
+                named.append((names_furniture(text), not has_dims, math.hypot(tx - cx_m, ty - cy_m), text))
         # A bedroom may also contain "DRESSER"/"WARDROBE" labels: prefer the name
         # that carries the room's size, then the one nearest the room's centre.
-        label = min(named)[2] if named else None
+        label = min(named)[3] if named else None
         rooms.append({
             "polygon_m": [to_m(int(p[0][0]), int(p[0][1])) for p in approx],
             "area_m2": round(area_m2, 2),
@@ -174,6 +203,52 @@ def find_rooms(walls, texts, width_m, height_m):
     _name_main_space(rooms)
     rooms.sort(key=lambda r: r["area_m2"], reverse=True)
     return rooms
+
+
+OUTLINE_MIN_M = 0.3      # shorter lines (planting, tiles, symbols) don't bound a room
+
+
+def _across_walls(lines, walls, past=0.3):
+    """Which lines run straight through a wall and on: grid, section and roof lines, not edges of a floor."""
+    out = np.zeros(len(lines), bool)
+    if not len(lines) or not walls:
+        return out
+    S = np.asarray(lines, float)
+    d = S[:, 2:] - S[:, :2]
+    L = np.hypot(*d.T)
+    for x1, y1, x2, y2, t in walls:
+        ex, ey = x2 - x1, y2 - y1
+        W = math.hypot(ex, ey)
+        cross = d[:, 0] * ey - d[:, 1] * ex
+        ok = np.abs(cross) > 0.2 * L * W                   # not running along the wall
+        c = np.where(ok, cross, 1.0)
+        s = ((x1 - S[:, 0]) * ey - (y1 - S[:, 1]) * ex) / c * L        # metres along the line
+        u = ((x1 - S[:, 0]) * d[:, 1] - (y1 - S[:, 1]) * d[:, 0]) / c * W
+        out |= ok & (s > t / 2 + past) & (s < L - t / 2 - past) & (u > 0) & (u < W)
+    return out
+
+
+def _add_outlined(labels, closed, walls, texts, lines, to_px):
+    """Rooms the walls don't close but the drawing's lines do, for names that have no room yet. In place."""
+    H, W = labels.shape
+    want = [(x, y, t) for x, y, t in texts if room_type_for(t) and not names_furniture(t)]
+    want = [w for w in want if not _label_pixels([w], labels, to_px)]
+    if not want or not lines or not labels.any():          # walls that close no room at all: not read right
+        return
+    blocked = closed.copy()
+    lines = [s[:4] for s in lines if math.hypot(s[2] - s[0], s[3] - s[1]) >= OUTLINE_MIN_M]
+    for s, over in zip(lines, _across_walls(lines, walls)):
+        if not over:
+            cv2.line(blocked, to_px(s[0], s[1]), to_px(s[2], s[3]), 255, 2)
+    for x, y, _ in want:
+        for d in (0.0, 0.1, 0.2, 0.4, 0.6, 0.8):
+            px, py = to_px(x + d, y)
+            if 0 <= px < W and 0 <= py < H and labels[py, px]:
+                break                                      # a name before this one already gave it
+            room = outlined_room(blocked, labels > 0, px, py, RES)
+            if room is not None:
+                labels[room > 0] = labels.max() + 1
+                break
 
 
 MAIN_SPACE_MIN_M2 = 20.0   # the big unlabelled room of a plan with no living room is its living room

@@ -10,7 +10,8 @@
  "units": null,
  "status": "reviewed",
  "notes": [
-  "Reviewed: 13 doorways. The living-room entrance is ONE doorway with an inner main door plus an outer double safety door (common in Indian homes); d8 duplicates d9. d10, d6, d13 are three real doors. The parking double gate (r~1.8 m swings) in the front boundary is a gate, not counted. Windows not scored: no window layer and window positions cannot be identified from this drawing. DRESSER x3 are furniture labels, not rooms."
+  "Reviewed: 13 doorways. The living-room entrance is ONE doorway with an inner main door plus an outer double safety door (common in Indian homes); d8 duplicates d9. d10, d6, d13 are three real doors. The parking double gate (r~1.8 m swings) in the front boundary is a gate, not counted. Windows not scored: no window layer and window positions cannot be identified from this drawing. DRESSER x3 are furniture labels, not rooms.",
+  "Dec 2026 corrections: d13 (pooja) stands between the two jambs at x=9.0; it was on a line 0.3 m in front of a solid wall, copied from the detector (w68 moved with it). r1, r9, r11 and r19 were points on a wall or doorway, where the text starts; moved into the text's middle. SHOWER and BATH are one room (a glass line, no wall) and so are LIVING ROOM and DINING TABLE: zones."
  ],
  "walls": [
   {
@@ -833,13 +834,13 @@
    "id": "w68",
    "a": [
     8.997,
-    16.795
+    15.503
    ],
    "b": [
-    8.001,
-    16.795
+    8.997,
+    17.107
    ],
-   "t": 0.229
+   "t": 0.13
   }
  ],
  "doors": [
@@ -942,8 +943,8 @@
   {
    "id": "d13",
    "at": [
-    8.507,
-    16.795
+    8.997,
+    16.3
    ],
    "w": 0.991
   }
@@ -967,20 +968,22 @@
     10.887,
     10.545
    ],
-   "dims_ft": null
+   "dims_ft": null,
+   "zone": "bath1"
   },
   {
    "id": "r1",
    "name": "BATH 5'-3\"X9'-0\"",
    "type": "bath",
    "at": [
-    9.72,
+    10.6,
     9.504
    ],
    "dims_ft": [
     5.25,
     9.0
-   ]
+   ],
+   "zone": "bath1"
   },
   {
    "id": "r2",
@@ -1006,7 +1009,8 @@
    "dims_ft": [
     17.75,
     15.0
-   ]
+   ],
+   "zone": "hall"
   },
   {
    "id": "r6",
@@ -1016,7 +1020,8 @@
     1.569,
     22.18
    ],
-   "dims_ft": null
+   "dims_ft": null,
+   "zone": "bath2"
   },
   {
    "id": "r7",
@@ -1029,7 +1034,8 @@
    "dims_ft": [
     9.5,
     6.0
-   ]
+   ],
+   "zone": "bath2"
   },
   {
    "id": "r8",
@@ -1042,14 +1048,15 @@
    "dims_ft": [
     5.5,
     7.0
-   ]
+   ],
+   "zone": "bath3"
   },
   {
    "id": "r9",
    "name": "WASH AREA",
    "type": "bath",
    "at": [
-    4.997,
+    5.6,
     24.239
    ],
    "dims_ft": null
@@ -1062,20 +1069,22 @@
     9.731,
     22.96
    ],
-   "dims_ft": null
+   "dims_ft": null,
+   "zone": "bath4"
   },
   {
    "id": "r11",
    "name": "BATH 9'-3\"X5'-3\"",
    "type": "bath",
    "at": [
-    8.181,
+    8.9,
     22.55
    ],
    "dims_ft": [
     9.25,
     5.25
-   ]
+   ],
+   "zone": "bath4"
   },
   {
    "id": "r12",
@@ -1150,14 +1159,15 @@
     6.383,
     13.414
    ],
-   "dims_ft": null
+   "dims_ft": null,
+   "zone": "hall"
   },
   {
    "id": "r19",
    "name": "POOJA 7'-3\"X4'-0\"",
    "type": "pooja",
    "at": [
-    8.872,
+    9.9,
     16.52
    ],
    "dims_ft": [
@@ -1173,7 +1183,8 @@
     1.474,
     23.076
    ],
-   "dims_ft": null
+   "dims_ft": null,
+   "zone": "bath3"
   },
   {
    "id": "r21",

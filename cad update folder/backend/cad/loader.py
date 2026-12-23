@@ -24,11 +24,12 @@ _PATH_KINDS = {"LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "ELLIPSE", "SPLINE"}
 
 
 class Rec:
-    __slots__ = ("layer", "kind", "block", "bbox", "segs", "text", "arc", "top")
+    __slots__ = ("layer", "kind", "block", "bbox", "segs", "text", "arc", "top", "middle")
 
-    def __init__(self, layer, kind, block, bbox, segs=None, text=None, arc=None, top=-1):
+    def __init__(self, layer, kind, block, bbox, segs=None, text=None, arc=None, top=-1, middle=None):
         self.layer, self.kind, self.block, self.bbox = layer, kind, block, bbox
         self.segs, self.text, self.arc, self.top = segs, text, arc, top
+        self.middle = middle                     # of a text: about where its middle is printed
 
     @property
     def center(self):
@@ -122,6 +123,33 @@ def _ellipse_arc(e):
         return None
 
 
+LETTER_WIDTH = 0.8        # of the text height, about, for CAD fonts
+
+
+def _text_middle(e, kind, text):
+    """Middle of a text from its alignment, height and length; None if it can't be told."""
+    try:
+        if kind == "TEXT":
+            h, w = e.dxf.height, len(text) * e.dxf.height * LETTER_WIDTH * e.dxf.get("width", 1.0)
+            turn, col, row = math.radians(e.dxf.get("rotation", 0.0)), e.dxf.get("halign", 0), e.dxf.get("valign", 0)
+            at = e.dxf.insert if col == row == 0 or not e.dxf.hasattr("align_point") else e.dxf.align_point
+            if col in (3, 5):                                  # fitted between two points
+                at = e.dxf.insert
+            right = {1: 0.0, 2: -0.5, 4: 0.0}.get(col, 0.5) * w
+            up = 0.0 if col == 4 else {2: 0.0, 3: -0.5}.get(row, 0.5) * h
+        else:
+            h, lines = e.dxf.char_height, [l for l in e.plain_text().split("\n") if l.strip()] or [text]
+            w, tall = max(map(len, lines)) * h * LETTER_WIDTH, len(lines) * h * 1.5
+            if e.dxf.get("width", 0.0) > 0:                    # longer lines wrap at the column's edge
+                w = min(w, e.dxf.width)
+            turn, at, place = math.radians(e.get_rotation()), e.dxf.insert, e.dxf.get("attachment_point", 1) - 1
+            right, up = (0.5 - 0.5 * (place % 3)) * w, (-0.5 + 0.5 * (place // 3)) * tall
+        c, s = math.cos(turn), math.sin(turn)
+        return at.x + right * c - up * s, at.y + right * s + up * c
+    except Exception:
+        return None
+
+
 def _record_for(e, layer, block, top, flat_tol):
     """One flattened record for a non-INSERT entity, or None to skip."""
     from ezdxf import path as ezpath
@@ -162,7 +190,7 @@ def _record_for(e, layer, block, top, flat_tol):
         text = " ".join((text or "").split())
         if not text:
             return None
-        return Rec(layer, kind, block, (p.x, p.y, p.x, p.y), text=text, top=top)
+        return Rec(layer, kind, block, (p.x, p.y, p.x, p.y), text=text, top=top, middle=_text_middle(e, kind, text))
 
     if kind == "DIMENSION":
         pts = []

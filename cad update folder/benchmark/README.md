@@ -47,11 +47,37 @@ checked against independent evidence: swing arcs, glazing symbols and printed la
 | vector, Phase 1 start    | 89.4 / 85.5 / 87.4 | 96.5 / 90.2 / 93.2 | 97.7 / 97.6 | 58 / 52 / 10                 |
 | ml (image model alone)   | 77.9 / 76.8 / 77.4 | 60.3 / 67.2 / 63.6 | 81.6 / 82.2 | 54 / 14 / 26                 |
 | pipeline, Phase 1        | 97.0 / 94.2 / 95.6 | 96.5 / 90.2 / 93.2 | 97.7 / 97.6 | 58 / 52 / 10                 |
-| vector = pipeline, now   | 98.5 / 95.7 / 97.1 | 96.6 / 93.4 / 95.0 | 99.6 / 98.2 | 62 / 56 / 10                 |
+| vector, before room work | 97.0 / 94.2 / 95.6 | 98.3 / 93.4 / 95.8 | 99.5 / 98.1 | 65 / 59 / 6                  |
+| vector = pipeline, now   | 98.5 / 95.7 / 97.1 | 98.3 / 93.4 / 95.8 | 99.1 / 98.9 | 79 / 77 / 0                  |
+
+The last two rows use the same answers, corrected on 23 Dec 2026 (see "Rooms" below). With the answers as they
+were before, rooms go from 62 / 56 / 10 to 75 / 72 / 6.
 
 "now" includes the wall-thickness, open-leaf and door/window merge fixes (see CAD_INPUT_PLAN.md). The
 rules alone now get every arc door the referee used to correct, so the referee
 changes nothing on this set. It stays in place as a safety net for unseen drawings.
+
+## Rooms, 23 Dec 2026
+
+What was wrong, and what changed (`cad/spaces.py`, `rooms.py`):
+
+- Lines drawn across doorways also cut rooms where there is no doorway. Pieces with nothing narrow between them are
+  joined again; a gap between two buildings is no longer a room.
+- Terraces, balconies and parking have no walls: found from the thin lines around their printed name.
+- A name was placed where its text starts, often on a wall. Now its middle is used.
+- Partitions thinner than the drawing's usual walls (a 10 cm store) are kept when walls hold both ends.
+- A door is no longer put across a line just in front of a solid wall.
+
+Read the score with care:
+
+- **The rules were made while looking at these 10 plans**, so 79 of 79 is not what a new drawing will give.
+- **The answers for `ishver_c0` were corrected**: its pooja door stood in front of a solid wall (copied from the
+  detector), four name points lay on a wall, and shower + bath and living + dining are open plan. Listed in its notes.
+- **Seven other floors in the same files, never used before**: printed names that land in a room of the right type
+  went from 36 to 43 of 57 at first look. Two faults seen there were then fixed (45), so they are no longer unseen.
+  8 of the 12 left are on one "floor" that has names but no walls. No house from another office was tested.
+- `threebed_c1` walls read 95.7% because its real 10 cm store walls are missing from the answers.
+- FloorPlanCAD check tiles: doors and windows unchanged, walls 90.2 / 92.0 -> 90.3 / 92.0.
 
 ## Corrections, 23 Dec 2026 (read this before the FloorPlanCAD tables below)
 

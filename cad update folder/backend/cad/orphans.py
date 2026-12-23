@@ -45,6 +45,8 @@ def plan_blocks(doc):
 def _shift(rec, dx, dy):
     b = rec.bbox
     rec.bbox = (b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy)
+    if rec.middle:
+        rec.middle = (rec.middle[0] + dx, rec.middle[1] + dy)
     if rec.segs:
         rec.segs = [(s[0] + dx, s[1] + dy, s[2] + dx, s[3] + dy) for s in rec.segs]
     if rec.arc:
