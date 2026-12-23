@@ -114,7 +114,11 @@ def tile_scale(prims):
     """Millimetres per tile unit. The dataset fits every drawing into a 100 x 100 tile, so the
     real size of a unit varies from tile to tile (door boxes are 0.3 m in one, 1.0 m in the
     next). The labelled doors give it back: a single door's box is about 0.95 m on its long
-    side, a double door's about 1.5 m. Tiles with neither keep the typical 100 mm."""
+    side, a double door's about 1.5 m. Tiles with neither keep the typical 100 mm.
+    So does any tile where a labelled swing is a normal 0.55-1.3 m door at 100 mm: going by the
+    median alone blew up toilets full of 0.6 m cubicle doors by half (found in the Dec 2026 audit)."""
+    if any(p["sem"] in (3, 4) and p["kind"] == "arc" and .55 <= p["r"] * MM_PER_UNIT / 1000 <= 1.3 for p in prims):
+        return MM_PER_UNIT
     def sides(sem):
         boxes = {}
         for p in prims:

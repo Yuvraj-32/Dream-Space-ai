@@ -286,6 +286,12 @@ def _probability(e, checks, points):
     return 1.0 / (1.0 + math.exp(-total))
 
 
+def reader_score(p):
+    """A door only the line reader saw (readerdoors.py). Never sure: it always asks for a look."""
+    return {"confidence": round(min(p, HIGH - 0.01), 2), "confidence_level": "medium",
+            "reasons": ["read from its lines by the trained reader; the usual door marks are missing"]}
+
+
 def score(e):
     """Evidence -> {"confidence": 0..1, "confidence_level", "reasons": [...], "maybe": "door"?}.
     `confidence` is the share of openings like this one that were right in the labelled drawings."""

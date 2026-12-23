@@ -232,6 +232,7 @@ def choose(which, n):
 
 def main():
     which = sys.argv[1]
+    os.environ["DREAMSPACE_CAD_READER"] = "0"        # its doors get their own score, not these points
     if which == "own":
         return save(own_plans(), which)
     n = int(sys.argv[sys.argv.index("--n") + 1]) if "--n" in sys.argv else 0

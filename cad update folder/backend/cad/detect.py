@@ -7,20 +7,22 @@ serve as the editor's background image.
 """
 import hashlib
 import json
+import logging
 import math
 import os
 import pickle
 import sys
 import time
 
-from . import ai_assist, confidence
+from . import ai_assist, confidence, linereader
 from .converter import CadError
-from .layers import ROLES
+from .layers import ROLES, _name_role
 from .loader import NAME_TO_M
 from .gaps import bridge_windows
 from .leaves import drop_door_leaves, drop_leaf_walls, open_leaf_ends
 from .openings import attach_indices, find_openings, is_door_name, is_window_name
 from .pipeline import INSPECT_VERSION, inspect_file, session_dir
+from .readerdoors import add_doors
 from .render import render_preview
 from .rooms import find_rooms, name_stair_rooms
 from .sliding import place_sliding
@@ -28,8 +30,11 @@ from .swings import place_swings
 from .tidy import tidy_walls
 from .walls import build_walls
 
+log = logging.getLogger(__name__)
+
 TARGET_LONG_PX = 2000
 MARGIN_M = 1.0
+READER_MAX_LINES = 60000      # a bigger drawing would take the line reader too long
 
 
 class PlanNotChosen(CadError):
@@ -167,6 +172,8 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     walls, openings, _ = place_swings(walls, openings, raw_walls, all_arcs, all_segs + symbol_segs,
                                       opening_segs + symbol_segs)
     walls, openings, sliding = place_sliding(walls, openings, raw_walls, all_segs + symbol_segs, opening_segs)
+    # Doors none of these rules could read: a small trained network looks at every line (linereader.py).
+    walls, openings, read_doors = _read_doors(records, members, layer_roles or {}, seg_m, arc_m, walls, openings)
     walls, tidy_stats = tidy_walls(walls, openings)   # fixtures/stair blobs/stubs out, open corners closed
 
     ppm = TARGET_LONG_PX / (max(W_m, H_m) + 2 * MARGIN_M)
@@ -188,8 +195,9 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         if ai_det is not None:
             ai_doors = [(o["x"] / ppm - MARGIN_M, H_m + MARGIN_M - o["y"] / ppm)
                         for o in ai_det["openings"] if o["type"] == "door"]
-            settled = [o for o in openings if o.get("sliding") or o.get("part_swing")]   # their doorway is certain
-            rest = [o for o in openings if not (o.get("sliding") or o.get("part_swing"))]
+            sure = [bool(o.get("sliding") or o.get("part_swing") or "reader" in o) for o in openings]
+            settled = [o for o, s in zip(openings, sure) if s]             # their doorway is certain: not moved
+            rest = [o for o, s in zip(openings, sure) if not s]
             openings, moved = ai_assist.referee_doors(rest, door_arcs, ai_doors)
             openings = openings + settled
             ai_stats = {"used": True, "doors_moved": moved, "model_seconds": ai_det.get("seconds")}
@@ -202,7 +210,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     scene = _scene(records, members, roles, symbol_kind, seg_m, arc_m, raw_walls, walls, rooms, texts)
     possible = []                          # too unlikely to put in the plan: offered as suggestions
     for o, e in zip(openings, confidence.evidence_for(openings, scene)):
-        o.update(confidence.score(e))
+        o.update(confidence.reader_score(o["reader"]) if "reader" in o else confidence.score(e))
         if o["confidence_level"] == "low":
             possible.append(o)
     openings = [o for o in openings if o["confidence_level"] != "low"]
@@ -237,6 +245,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         "windows": sum(1 for o in result["openings"] if o["type"] == "window"),
         "openings_to_check": sum(1 for o in result["openings"] if o.get("confidence_level") == "medium"),
         "openings_suggested": len(result["possible_openings"]),
+        "doors_from_line_reader": read_doors,
         "wall_pairing": wall_info,
         "tidy": tidy_stats,
         "units": {"name": units_name or insp["units"]["name"], "metres_per_unit": mpu},
@@ -254,6 +263,40 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     result["session_id"] = insp["session_id"]
     result["preview_file"] = preview_name
     return result
+
+
+def _read_doors(records, members, chosen_roles, seg_m, arc_m, walls, openings):
+    """Doors only the line reader sees, added where nothing was found. DREAMSPACE_CAD_READER=0 turns it off.
+    Layers the user set to "ignore" are not read, and a plan without walls gets no doors."""
+    if os.environ.get("DREAMSPACE_CAD_READER", "1") == "0" or not walls or not linereader.available():
+        return walls, openings, 0
+    rows, layers, arcs = [], [], {}
+    for i in members:
+        r = records[i]
+        if r.text or r.kind == "HATCH" or chosen_roles.get(r.layer) == "ignore":
+            continue
+        if r.arc:
+            a = arc_m(r.arc)
+            arcs[len(rows)] = a
+            rows.append((*a[4:8], a[2], a[3] / 360.0))
+            layers.append(r.layer)
+        elif r.segs:
+            for s in map(seg_m, r.segs):
+                if math.hypot(s[2] - s[0], s[3] - s[1]) > 0.005:
+                    rows.append((*s, 0.0, 0.0))
+                    layers.append(r.layer)
+    if len(rows) > READER_MAX_LINES:
+        return walls, openings, 0
+    names = {n: k for k, n in enumerate(dict.fromkeys(layers))}
+    role = {n: chosen_roles.get(n) or _name_role(n)[0] for n in names}     # as in training: by name only
+    try:
+        p = linereader.read(rows, [names[n] for n in layers], [role[n] for n in layers])
+        return add_doors(walls, openings,
+                         [(*rows[i][:4], float(p[i, 1]), float(p[i, 3])) for i in range(len(rows)) if i not in arcs],
+                         [(a, float(p[i, 3])) for i, a in arcs.items()])
+    except Exception:                     # an extra: the plan must still open without it
+        log.exception("line reader failed, using the rules alone")
+        return walls, openings, 0
 
 
 def _scene(records, members, roles, symbol_kind, seg_m, arc_m, raw_walls, walls, rooms, texts):

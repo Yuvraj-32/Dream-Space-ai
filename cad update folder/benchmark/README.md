@@ -53,6 +53,25 @@ checked against independent evidence: swing arcs, glazing symbols and printed la
 rules alone now get every arc door the referee used to correct, so the referee
 changes nothing on this set. It stays in place as a safety net for unseen drawings.
 
+## Corrections, 23 Dec 2026 (read this before the FloorPlanCAD tables below)
+
+- **The test tiles share drawings with practice.** Of the 328 check and fresh tiles, 155 contain a copy of something
+  drawn in a practice tile (same line lengths, other file name). The heading "no building shared with practice" was
+  true for file names only. `splits.py` now finds the copies and `out/splits.json` lists them, so scores can be given
+  without them; the line reader's training leaves out the test buildings and every tile found to be a copy of theirs.
+- **Some tiles were read at the wrong scale.** `floorplancad.tile_scale()` enlarged tiles whose doors are cubicle doors.
+  It no longer does. Most of the wide-door gain (52 of 54 doors) in "Doors with other swings" was that error, not the rule.
+- **The check tiles are no longer untouched.** Missed doors were traced on them, so scores there are a little flattering.
+- The "13 wide leaves with a free end" below was never checked against the drawings.
+
+The sections below keep the numbers as first measured. The rules alone at the right scale:
+
+| set                              | doors found    | doors right | windows found | windows right | walls found / right |
+|----------------------------------|----------------|-------------|---------------|---------------|---------------------|
+| check, 300 tiles                 | 848 of 1017    | 97.4%       | 328 of 480    | 76.5%         | 90.1% / 91.9%       |
+| check without copies, 164 tiles  | 394 of 467     | 97.8%       | 119 of 178    | 66.5%         | 87.7% / 93.8%       |
+| fresh, 28 tiles                  | 88 of 110      | 96.7%       | 35 of 52      | 77.8%         | 94.8% / 94.8%       |
+
 ## Confidence scores (backend/cad/confidence.py)
 
 Every detected door and window gets a score from about a dozen checks (layer, lines, jambs, swing, schedule
@@ -106,3 +125,30 @@ A leaf of 1.3-1.8 m (any sweep) is kept only with wall in line on both sides of 
 Found = each real door matched to at most one detected door. Still missed on check (154): about 86 cubicle, shower,
 cupboard and shaft doors with no wall on the wall layer to stand in, 36 drawn without an arc (15 a bare leaf, 14 folding
 zigzags), 13 wide leaves with a free end, 8 shallow arcs without a leaf in one building, and a few others.
+
+## Line reader (backend/cad/linereader.py, readerdoors.py): on by default
+
+A small network (109,000 weights, runs in numpy) reads every line as wall, window, door or other from the lines around
+it and the rest of its layer. Only its doors are used, only where the rules found no door or window, and each is flagged
+"to check". It is on since 23 Dec 2026; the environment variable `DREAMSPACE_CAD_READER=0` turns it off. Layers the user
+sets to "ignore" are not read, a plan without walls gets no doors from it, and if it fails the rules' result is used.
+
+| set                              | doors found, rules -> with reader | doors that aren't there |
+|----------------------------------|-----------------------------------|-------------------------|
+| check, 300 tiles                 | 848 -> 966 of 1017                | 19 -> 19                |
+| check without copies, 164 tiles  | 394 -> 437 of 467                 | 8 -> 8                  |
+| fresh, 28 tiles                  | 88 -> 100 of 110                  | 2 -> 2                  |
+| fresh without copies, 9 tiles    | 17 -> 18 of 21                    | 1 -> 1                  |
+| our 10 plans                     | 66 -> 66 of 69                    | 1 -> 1                  |
+
+It does nothing for our own plans yet: their 3 missed doors stay missed. At first it added 5 false doors on one of them
+(folds in a bedspread), so a swing now needs a leaf or a wall beside it; the "1 -> 1" was reached with that plan in view.
+It takes 0.4 to 7 s more per plan. Its windows are not used: they were unreliable on our plans.
+
+```bash
+python splits.py                                   # who may teach, who is a copy
+cd ../training && python line_reader_data.py       # features, git-ignored, 232 MB
+python train_line_reader.py --minutes 40           # writes backend/cad/linereader.npz
+```
+
+Trained on FloorPlanCAD (CC BY-NC, non-commercial): retrain on owned drawings before selling the app.
