@@ -27,6 +27,7 @@ import { pictureOf, imageName, download } from './saveImage'
 import { buildLightVolume } from './lightVolume'
 import { RoomLight, Boxes, Ceilings, Outside, StillShadows, Merged } from './Interior3D'
 import Furniture3D from './Furniture3D'
+import { useFurnitureModels } from './furnitureModels'
 import MaterialSelector from './MaterialSelector'
 import { DEFAULT_MATERIAL_ID, DEFAULT_FLOOR_MATERIAL_ID } from '../materials/registry'
 import {
@@ -932,9 +933,12 @@ function RendererSetup() {
   return null
 }
 
-// Stands still, so it is joined once per layout and not when a slider moves.
+// Stands still, so it is joined once per layout (and once the models are in), not when a slider moves.
 const FurnitureMerged = memo(function FurnitureMerged(props) {
-  return <Merged><Furniture3D {...props} /></Merged>
+  const models = useFurnitureModels()
+  const gl = useThree((s) => s.gl)
+  useEffect(() => { gl.shadowMap.needsUpdate = true }, [gl, models])
+  return <Merged><Furniture3D {...props} models={models} /></Merged>
 })
 
 /* ─── Main Canvas Wrapper ────────────────────────────────────── */
