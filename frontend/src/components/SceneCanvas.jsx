@@ -18,9 +18,12 @@ if (typeof window !== 'undefined') {
 
 import Icon from './Icon'
 import { buildCinematicTour, listEntrances } from './cinematicTour'
-import { planFurniture, furnitureObstaclesPx, furnitureFocusPx } from './furniture'
+import { planFurniture, tourObstaclesPx, furnitureFocusPx } from './furniture'
 import { isSliding, slidingPanels } from './slidingDoor'
-import { planInterior, openingHeights, frameBoxes, wallThickness } from './interior'
+import { planInterior, openingHeights, frameBoxes, wallThickness, roomAt } from './interior'
+import { planViews, firstRoom } from './roomViews'
+import { roomLabels } from './roomNames'
+import { pictureOf, imageName, download } from './saveImage'
 import { buildLightVolume } from './lightVolume'
 import { RoomLight, Boxes, Ceilings, Outside, StillShadows, Merged } from './Interior3D'
 import Furniture3D from './Furniture3D'
@@ -610,7 +613,7 @@ function RoomFloors({ rooms, cx, cy, scale, onSelectRoom, selectedSurface, surfa
   )
 }
 
-function PlayerController({ walls, openings, cx, cy, scale, rooms, active, furniture }) {
+function PlayerController({ walls, openings, cx, cy, scale, start, active, furniture }) {
   const { camera } = useThree()
   const keys = useRef({ w: false, a: false, s: false, d: false })
   const dir = useRef(new THREE.Vector3())
@@ -640,25 +643,17 @@ function PlayerController({ walls, openings, cx, cy, scale, rooms, active, furni
     return Math.abs(dx * p.ux + dz * p.uz) < p.hw && Math.abs(dx * p.nx + dz * p.nz) < p.hd
   })
 
-  // Position spawn point safely in the center of the first room
+  // Start (or jump) to the chosen room's best view: start = {x, z, yaw, down} in world metres.
   useEffect(() => {
     if (active) {
-      let spawnX = 0
-      let spawnZ = 2
-      if (rooms && rooms.length > 0) {
-        const firstRoom = rooms[0]
-        const rx = firstRoom.bbox.x + firstRoom.bbox.w / 2
-        const ry = firstRoom.bbox.y + firstRoom.bbox.h / 2
-        spawnX = (rx - cx) * scale
-        spawnZ = (ry - cy) * scale
-      }
-      camera.position.set(spawnX, 1.6, spawnZ)
-      camera.lookAt(spawnX, 1.6, spawnZ - 1)
+      const { x, z, yaw, down } = start || { x: 0, z: 2, yaw: Math.PI, down: 0.1 }
+      camera.position.set(x, 1.6, z)
+      camera.lookAt(x + Math.sin(yaw), 1.6 - down, z + Math.cos(yaw))
       camera.fov = 80          // wide FOV — opens up the space, feels less like a tunnel
       camera.updateProjectionMatrix()
     }
     return () => { camera.fov = 55; camera.updateProjectionMatrix() }
-  }, [active, camera, rooms, cx, cy, scale])
+  }, [active, camera, start])
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -738,8 +733,10 @@ function PlayerController({ walls, openings, cx, cy, scale, rooms, active, furni
   })
 
   if (!active) return null
-  return <PointerLockControls />
+  return <PointerLockControls selector=".scene-3d canvas" />   // the panels stay clickable
 }
+
+const ARRIVE_M = 2      // the tour turns to a room's best view over the last metres of the walk
 
 /* ─── Cinematic Tour Controller ────────────────────────────── */
 function CinematicController({ tour, active, onComplete, onCaption }) {
@@ -749,7 +746,7 @@ function CinematicController({ tour, active, onComplete, onCaption }) {
   const started = useRef(false)
   const p0 = useRef(new THREE.Vector3())
   const lookDir = useRef(new THREE.Vector3(0, 0, -1))
-  const revealYaw = useRef(0)
+  const from = useRef({ yaw: 0, y: 0 })     // heading at the start of a reveal
 
   useEffect(() => {
     if (active && tour && tour.length > 0) {
@@ -764,6 +761,8 @@ function CinematicController({ tour, active, onComplete, onCaption }) {
   }, [active, tour, onCaption, camera])
 
   const smooth = (x) => x * x * (3 - 2 * x)   // smoothstep ease-in-out
+  const turnTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a))   // shortest way round
+  const headingOf = (v) => Math.atan2(v.x, v.z)
 
   useFrame((_, delta) => {
     if (!active || !tour || tour.length === 0) return
@@ -781,18 +780,11 @@ function CinematicController({ tour, active, onComplete, onCaption }) {
         f.lens = lens
         camera.position.copy(f.points[0])
         camera.getWorldDirection(lookDir.current)   // carry on from the current heading
+        onCaption?.(null)                           // the name belongs to the room being left
       }
       if (f.kind === 'reveal') {
         camera.getWorldDirection(lookDir.current)
-        revealYaw.current = Math.atan2(lookDir.current.x, lookDir.current.z)
-        // Survey the room and come to rest on its best view. If that view is
-        // already almost straight ahead, look all the way round first.
-        if (typeof f.yaw === 'number') {
-          const toBest = Math.atan2(Math.sin(f.yaw - revealYaw.current), Math.cos(f.yaw - revealYaw.current))
-          f.sweep = Math.abs(toBest) < 1.2 ? toBest + (toBest >= 0 ? 1 : -1) * Math.PI * 2 : toBest
-        } else {
-          f.sweep = Math.PI * 2
-        }
+        from.current = { yaw: headingOf(lookDir.current), y: lookDir.current.y }
         onCaption?.({ name: f.name, dims: f.dims })
       }
       started.current = true
@@ -821,17 +813,27 @@ function CinematicController({ tour, active, onComplete, onCaption }) {
       // Ease only at the start and end of the whole walk, not at every corner.
       const d = total * smooth(Math.min(t.current, 1))
       camera.position.copy(at(d))
-      // Look a little way ahead along the route, the way a person walks.
-      const desired = new THREE.Vector3().subVectors(at(d + 1.2), camera.position).setY(0)
-      if (desired.lengthSq() > 1e-4) {
-        desired.normalize()
-        lookDir.current.lerp(desired, 0.06).normalize()
+      // Look a little way ahead along the route, the way a person walks, and turn to the
+      // room's best view over the last steps instead of walking up to a wall.
+      const ahead = new THREE.Vector3().subVectors(at(d + 1.2), camera.position)
+      const yaw = headingOf(lookDir.current)
+      let want = ahead.lengthSq() > 1e-4 ? headingOf(ahead) : yaw
+      if (typeof f.endYaw === 'number') {
+        const arriving = smooth(1 - Math.min(1, (total - d) / Math.min(ARRIVE_M, total)))
+        want += turnTo(want, f.endYaw) * arriving
       }
+      const step = 1 - Math.exp(-3.7 * delta)
+      const next = yaw + turnTo(yaw, want) * step
+      lookDir.current.set(Math.sin(next), lookDir.current.y * (1 - step), Math.cos(next))
       camera.lookAt(new THREE.Vector3().addVectors(camera.position, lookDir.current))
     } else if (f.kind === 'reveal') {
       camera.position.copy(f.pos)
-      const yaw = revealYaw.current + e * (f.sweep ?? Math.PI * 2)
-      const dir = new THREE.Vector3(Math.sin(yaw), -0.12, Math.cos(yaw)) // gentle look-down surveys the room
+      // Turn to just short of the best view, then drift onto it and rest there.
+      const turn = turnTo(from.current.yaw, f.yaw)
+      const drift = Math.sign(turn || 1) * Math.min(Math.abs(turn), 0.2)
+      const a = smooth(Math.min(t.current / 0.4, 1)), b = smooth(Math.min(Math.max((t.current - 0.3) / 0.6, 0), 1))
+      const yaw = from.current.yaw + (turn - drift) * a + drift * b
+      const dir = new THREE.Vector3(Math.sin(yaw), from.current.y + (-(f.down ?? 0.12) - from.current.y) * a, Math.cos(yaw)) // looks slightly down into the room
       camera.lookAt(new THREE.Vector3().addVectors(f.pos, dir))
       lookDir.current.copy(dir).normalize()
     }
@@ -898,6 +900,13 @@ function CameraFit({ longM }) {
     camera.position.set(0, d, d)
     camera.lookAt(0, 0.8, 0)
   }, [camera, longM])
+  return null
+}
+
+// Gives the page outside the canvas the renderer, scene and camera ("Save image").
+function ShareScene({ to }) {
+  const get = useThree((s) => s.get)
+  useEffect(() => { to.current = get; return () => { to.current = null } }, [get, to])
   return null
 }
 
@@ -1051,15 +1060,61 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
   )
   const daylight = useMemo(() => (interior?.light.walls.length ? buildLightVolume(interior.light) : null), [interior])
   const frames = useMemo(() => (interior ? frameBoxes(interior.doorsAndWindows, wallHeight) : null), [interior, wallHeight])
+  // Best place to stand in each room (roomViews.js): walk mode starts there, the tour stops there.
+  const views = useMemo(
+    () => (confirmedLayout ? planViews({
+      rooms: layoutRooms, openings: confirmedLayout.openings, furniture: shownFurniture, scale,
+      walls: confirmedLayout.walls.map((w) => ({ ...w, thickness: wallThickness(w, scale) / scale })),
+    }) : new Map()),
+    [confirmedLayout, layoutRooms, shownFurniture, scale]
+  )
+  const roomNames = useMemo(() => roomLabels(layoutRooms || []), [layoutRooms])
+  const [walkTo, setWalkTo] = useState(null)              // {id} of the room picked in walk mode
+  useEffect(() => { setWalkTo(null) }, [confirmedLayout])
+  const walkStart = useMemo(() => {
+    const v = views.get(walkTo?.id ?? firstRoom(layoutRooms, views)?.id)?.[0]
+    return v ? { x: v.x - cx * scale, z: v.z - cy * scale, yaw: v.yaw, down: v.down } : null
+  }, [views, walkTo, layoutRooms, cx, cy, scale])
   const joinery = useMemo(() => (interior ? [...interior.skirting, ...frames.windows] : []), [interior, frames])
   const inside = isWalkthrough || isCinematic      // eye level: ceilings on, sun through the windows
   const cinematicTour = useMemo(
     () => buildCinematicTour(detection, confirmedLayout, cx, cy, scale, {
       entranceId: tourEntranceId,
-      obstacles: furnitureObstaclesPx(shownFurniture, scale, 0.15),   // walk around the furniture
-      focus: furnitureFocusPx(shownFurniture, scale),                  // end each room's look-around on its main piece
+      obstacles: tourObstaclesPx(shownFurniture, scale),              // walk around the furniture
+      focus: furnitureFocusPx(shownFurniture, scale),
+      views,                                                           // where each room looks best
     }),
-    [detection, confirmedLayout, cx, cy, scale, tourEntranceId, shownFurniture]
+    [detection, confirmedLayout, cx, cy, scale, tourEntranceId, shownFurniture, views]
+  )
+
+  // Save the current view as a picture, named after the plan and the room the camera is in.
+  const scene3d = useRef(null)
+  const [saving, setSaving] = useState('')                // '' | 'busy' | 'done' | 'failed'
+  async function saveImage() {
+    if (!scene3d.current || saving === 'busy') return
+    setSaving('busy')
+    try {
+      const three = scene3d.current()
+      const at = inside && interior ? roomAt(interior.rooms, three.camera.position.x, three.camera.position.z) : null
+      download(await pictureOf(three), imageName(uploadData?.original_name, at ? roomNames.find((r) => r.id === at.id)?.label : '3D view'))
+      setSaving('done')
+    } catch (err) {
+      console.error('Save image failed:', err)
+      setSaving('failed')
+    }
+    setTimeout(() => setSaving(''), 2500)
+  }
+  const saveLabel = { busy: 'Saving…', done: 'Image saved', failed: 'Could not save' }[saving] || 'Save image'
+  const roomPicker = views.size > 1 && (
+    <select
+      className="field-select"
+      value=""
+      onChange={(e) => { setWalkTo({ id: e.target.value }); e.target.blur() }}   // W A S D must not type into the list
+      aria-label="Go to a room"
+    >
+      <option value="" disabled>Go to a room…</option>
+      {roomNames.filter((r) => views.has(r.id)).map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+    </select>
   )
 
   function handleCustomizationChange(customization) {
@@ -1115,7 +1170,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
   }
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
+    <div className="scene-3d" style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden' }}>
       
       {/* View controls */}
       {confirmedLayout && !showcaseMode && (
@@ -1131,6 +1186,8 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
               <Icon name="walk" size={14} /> Walk
             </button>
           </div>
+
+          {isWalkthrough && roomPicker}
 
           {/* Live wall-height slider */}
           <div className="slider-field">
@@ -1162,10 +1219,14 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
             </label>
           )}
 
+          <button className="btn btn-sm" onClick={saveImage} disabled={saving === 'busy'}>
+            <Icon name="camera" size={14} /> {saveLabel}
+          </button>
+
           <div className="scene-hint">
             {!isWalkthrough
               ? 'Click a wall side or a floor to change its material. Drag to orbit, scroll to zoom.'
-              : 'Click the view to start. Use W A S D to walk and the mouse to look around. Press Esc to stop.'}
+              : 'Click the view to start. Use W A S D to walk and the mouse to look around. Press Esc to get the mouse back.'}
           </div>
         </div>
       )}
@@ -1232,6 +1293,10 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
               <Icon name="play" size={14} /> Guided tour
             </button>
           )}
+          {isWalkthrough && roomPicker}
+          <button className="hud-btn" onClick={saveImage} disabled={saving === 'busy'}>
+            <Icon name="camera" size={15} /> {saveLabel}
+          </button>
           <button
             className="hud-btn exit-btn"
             onClick={() => {
@@ -1280,6 +1345,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
         style={{ background: 'transparent' }}
       >
         <RendererSetup />
+        <ShareScene to={scene3d} />
         {detection?.stats?.engine === 'cad_vector' && <CameraFit longM={buildingLongM} />}
 
         {/* Lighting — honest daylight, no coloured lights, so a designer sees the true
@@ -1414,6 +1480,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
         {/* Scene floor grid (hidden in walkthrough mode for immersion) */}
         {!isWalkthrough && !isCinematic && (
           <Grid
+            userData={{ editMark: true }}
             position={[0, confirmedLayout ? -0.02 : 0, 0]}
             args={[span * 2, span * 2]}
             cellSize={1}
@@ -1436,7 +1503,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
             cx={cx}
             cy={cy}
             scale={scale}
-            rooms={confirmedLayout?.rooms || detection?.rooms}
+            start={walkStart}
             active={isWalkthrough}
             furniture={shownFurniture}
           />

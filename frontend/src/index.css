@@ -1498,6 +1498,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
   position: absolute;
   bottom: 24px;
   left: 50%;
+  width: max-content;
+  max-width: calc(100% - 24px);
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -1524,6 +1526,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 550;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
@@ -1534,6 +1537,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, [role='button']
   background: var(--accent);
   color: #fff;
 }
+
+.showcase-hud .field-select { flex: 0 1 190px; height: 34px; border-radius: 100px; padding: 0 12px; }
 
 .hud-btn.exit-btn { color: var(--text-secondary); }
 .hud-btn.exit-btn:hover { background: var(--error-soft); color: var(--error); }
