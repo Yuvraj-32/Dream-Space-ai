@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useMemo } from 'react'
+import { memo, useRef, useState, useEffect, useMemo } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls, Grid, Text, PointerLockControls, ContactShadows } from '@react-three/drei'
 import * as THREE from 'three'
@@ -20,6 +20,9 @@ import Icon from './Icon'
 import { buildCinematicTour, listEntrances } from './cinematicTour'
 import { planFurniture, furnitureObstaclesPx, furnitureFocusPx } from './furniture'
 import { isSliding, slidingPanels } from './slidingDoor'
+import { planInterior, openingHeights, frameBoxes, wallThickness } from './interior'
+import { buildLightVolume } from './lightVolume'
+import { RoomLight, Boxes, Ceilings, Outside, StillShadows, Merged } from './Interior3D'
 import Furniture3D from './Furniture3D'
 import MaterialSelector from './MaterialSelector'
 import { DEFAULT_MATERIAL_ID, DEFAULT_FLOOR_MATERIAL_ID } from '../materials/registry'
@@ -151,31 +154,24 @@ function GroundGlow() {
   )
 }
 
+const joineryMat = new THREE.MeshStandardMaterial({ color: '#f7f6f3', roughness: 0.55 })     // skirting, window frames
+const casingMat = new THREE.MeshStandardMaterial({ color: '#3a2512', roughness: 0.6 })
+const glassMat = new THREE.MeshStandardMaterial({ color: '#d3e6ea', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false })
+
 /* ─── Extruded Walls rendering with door/window gaps ──────── */
-function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, selectedSurface, surfaceCustomizations, showDoors, doorOpenPct }) {
+function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, selectedSurface, surfaceCustomizations, showDoors, doorOpenPct, openingSides }) {
   // Re-render as texture maps finish loading, so walls upgrade from their
   // flat fallback to the full PBR material without a manual refresh.
   useMaterialVersion()
 
   const wall_height = wallHeight ?? 3.0            // live-adjustable ceiling height (m)
-  // Each wall at its detected thickness (image px -> m); 15 cm for walls drawn by hand
-  // or when the plan gives none. Clamped to what real walls are (7 cm partition .. 60 cm).
-  const DEFAULT_WALL_T = 0.15
-  const thicknessOf = (wall) => {
-    const t = wall.thickness > 0 ? wall.thickness * scale : DEFAULT_WALL_T
-    return Math.min(0.6, Math.max(0.07, t))
-  }
-  // Openings scale proportionally with the wall so they always look right as
-  // the height changes (ratios chosen to be realistic at the 3 m default:
-  // ~2.1 m door, 0.9 m sill, ~2.2 m window head).
-  const door_height = wall_height * 0.70
-  const window_sill = wall_height * 0.30
-  const window_head = wall_height * 0.73
+  // Doors and windows keep their real height when the ceiling is raised (see interior.js).
+  const door_height = openingHeights('door', wall_height).head
 
   const meshes = []
 
   walls.forEach((wall) => {
-    const wall_thickness = thicknessOf(wall)
+    const wall_thickness = wallThickness(wall, scale)
     const rawP1x = (wall.x1 - cx) * scale
     const rawP1z = (wall.y1 - cy) * scale
     const p2x = (wall.x2 - cx) * scale
@@ -209,20 +205,23 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
     const wallCustom = surfaceCustomizations[wall.id] || {}
     const frontCustom = wallCustom.front || {}
     const backCustom = wallCustom.back || {}
+    // An unpainted wall is one plain colour: one material draws it in one go instead of six.
+    const plain = !wallCustom.front && !wallCustom.back
+    // Both faces cast shadows: with the inner one alone, sun leaks in along the wall's edges.
+    const solid = (mats) => { [].concat(mats).forEach((m) => { m.shadowSide = THREE.DoubleSide }); return mats }
     const faceMats = (segLen, segHeight) => {
+      if (plain) return solid(wallFaceMaterials(DEFAULT_MATERIAL_ID, undefined, 1, 1, 1)[4])
       const frontArr = wallFaceMaterials(
         frontCustom.materialId || DEFAULT_MATERIAL_ID, frontCustom.color, segLen, segHeight, wall_thickness
       )
       const backArr = wallFaceMaterials(
         backCustom.materialId || DEFAULT_MATERIAL_ID, backCustom.color, segLen, segHeight, wall_thickness
       )
-      return [frontArr[0], frontArr[1], frontArr[2], frontArr[3], frontArr[4], backArr[5]]
+      return solid([frontArr[0], frontArr[1], frontArr[2], frontArr[3], frontArr[4], backArr[5]])
     }
-    // BoxGeometry's built-in material groups make face.materialIndex tell us
-    // exactly which of the 6 faces was clicked: 4 = local +Z ('front' side),
-    // 5 = local -Z ('back' side); the thin edge/cap faces (0-3) default to
-    // 'front' so a click anywhere still selects a real, textureable side.
-    const sideFromClick = (e) => (e.face?.materialIndex === 5 ? 'back' : 'front')
+    // The clicked face's own normal says which side it is: local -Z = 'back'; the thin
+    // edge/cap faces count as 'front' so a click anywhere selects a real, textureable side.
+    const sideFromClick = (e) => (e.face?.normal.z < -0.5 ? 'back' : 'front')
 
     // Filter and project openings belonging to this wall
     const wallOpenings = (openings || [])
@@ -298,6 +297,7 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
             <mesh
               key={`${wall.id}-door-lintel-${op.id}`}
               castShadow
+              receiveShadow
               position={[sx, lintel_y, sz]}
               rotation={[0, -angle, 0]}
               material={faceMats(seg_len, lintel_h)}
@@ -320,27 +320,6 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
             )
           }
 
-          // Decorative door frame
-          meshes.push(
-            <group key={`${wall.id}-door-frame-${op.id}`} position={[sx, door_height / 2, sz]} rotation={[0, -angle, 0]}>
-              {/* Left casing */}
-              <mesh position={[-seg_len / 2 + 0.02, 0, 0]}>
-                <boxGeometry args={[0.04, door_height, wall_thickness + 0.015]} />
-                <meshStandardMaterial color="#3a2512" roughness={0.6} />
-              </mesh>
-              {/* Right casing */}
-              <mesh position={[seg_len / 2 - 0.02, 0, 0]}>
-                <boxGeometry args={[0.04, door_height, wall_thickness + 0.015]} />
-                <meshStandardMaterial color="#3a2512" roughness={0.6} />
-              </mesh>
-              {/* Top header frame */}
-              <mesh position={[0, door_height / 2 - 0.02, 0]}>
-                <boxGeometry args={[seg_len, 0.04, wall_thickness + 0.015]} />
-                <meshStandardMaterial color="#3a2512" roughness={0.6} />
-              </mesh>
-            </group>
-          )
-
           // Door leaf (two for a double door), hung at the end the drawing shows the hinge and
           // swinging to the side it opens to (editor: hinge_end / swing_side; defaults: hinge
           // at the start edge, opening to the wall's +normal side). doorOpenPct 0 = closed,
@@ -358,13 +337,12 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
                   position={[p1x + t * ux - uz * off * track, panel_h / 2 + 0.01, p1z + t * uz + ux * off * track]}
                   rotation={[0, -angle, 0]}
                 >
-                  <mesh>
+                  <mesh material={glassMat}>
                     <boxGeometry args={[w - f, panel_h - f, 0.012]} />
-                    <meshStandardMaterial color="#aae6ff" transparent opacity={0.35} roughness={0.1} metalness={0.9} />
                   </mesh>
                   {[[-(w - f) / 2, 0, f, panel_h], [(w - f) / 2, 0, f, panel_h],
                     [0, (panel_h - f) / 2, w, f], [0, -(panel_h - f) / 2, w, f]].map(([x, y, bw, bh], bi) => (
-                    <mesh key={bi} castShadow position={[x, y, 0]}>
+                    <mesh key={bi} castShadow receiveShadow position={[x, y, 0]}>
                       <boxGeometry args={[bw, bh, 0.035]} />
                       <meshStandardMaterial color="#3d4145" roughness={0.45} metalness={0.5} />
                     </mesh>
@@ -410,7 +388,8 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
           }
         } else {
           // Window
-          // Sill below window
+          const { sill: window_sill, head: window_head } = openingHeights('window', wall_height, openingSides?.get(op.id))
+          // Wall below the window
           meshes.push(
             <mesh
               key={`${wall.id}-win-sill-${op.id}`}
@@ -445,6 +424,7 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
             <mesh
               key={`${wall.id}-win-lintel-${op.id}`}
               castShadow
+              receiveShadow
               position={[sx, lintel_y, sz]}
               rotation={[0, -angle, 0]}
               material={faceMats(seg_len, lintel_h)}
@@ -475,15 +455,9 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
               key={`${wall.id}-win-glass-${op.id}`}
               position={[sx, glass_y, sz]}
               rotation={[0, -angle, 0]}
+              material={glassMat}
             >
-              <boxGeometry args={[seg_len, glass_h, 0.03]} />
-              <meshStandardMaterial
-                color="#aae6ff"
-                transparent
-                opacity={0.4}
-                roughness={0.1}
-                metalness={0.9}
-              />
+              <boxGeometry args={[seg_len, glass_h, 0.02]} />
             </mesh>
           )
         }
@@ -949,6 +923,11 @@ function RendererSetup() {
   return null
 }
 
+// Stands still, so it is joined once per layout and not when a slider moves.
+const FurnitureMerged = memo(function FurnitureMerged(props) {
+  return <Merged><Furniture3D {...props} /></Merged>
+})
+
 /* ─── Main Canvas Wrapper ────────────────────────────────────── */
 export default function SceneCanvas({ uploadData, detection, confirmedLayout, showcaseMode, setShowcaseMode }) {
   const [isWalkthrough, setIsWalkthrough] = useState(false)
@@ -1063,7 +1042,17 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
     () => (confirmedLayout ? planFurniture(detection, confirmedLayout, scale) : []),
     [detection, confirmedLayout, scale]
   )
-  const shownFurniture = showFurniture ? furniture : []
+  const shownFurniture = useMemo(() => (showFurniture ? furniture : []), [showFurniture, furniture])
+  // Ceilings, skirting, window frames and daylight (interior.js, lightVolume.js).
+  const layoutRooms = confirmedLayout?.rooms || detection?.rooms
+  const interior = useMemo(
+    () => (confirmedLayout ? planInterior({ walls: confirmedLayout.walls, openings: confirmedLayout.openings, rooms: layoutRooms, cx, cy, scale }) : null),
+    [confirmedLayout, layoutRooms, cx, cy, scale]
+  )
+  const daylight = useMemo(() => (interior?.light.walls.length ? buildLightVolume(interior.light) : null), [interior])
+  const frames = useMemo(() => (interior ? frameBoxes(interior.doorsAndWindows, wallHeight) : null), [interior, wallHeight])
+  const joinery = useMemo(() => (interior ? [...interior.skirting, ...frames.windows] : []), [interior, frames])
+  const inside = isWalkthrough || isCinematic      // eye level: ceilings on, sun through the windows
   const cinematicTour = useMemo(
     () => buildCinematicTour(detection, confirmedLayout, cx, cy, scale, {
       entranceId: tourEntranceId,
@@ -1299,37 +1288,39 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
               sun:  one near-white (~5800 K) sun whose shadow box covers the whole building
             The placeholder scene (before a layout is confirmed) keeps the dark look. */}
         <hemisphereLight
-          args={['#eef2f8', '#dcd9d4', isWalkthrough ? 1.1 : 0.85]}
+          args={inside ? ['#fdfbf8', '#efeae2', 2.6] : ['#eef2f8', '#dcd9d4', 1.3]}
         />
         <directionalLight
           castShadow
-          position={[span * 0.55, span * 1.1 + 6, span * 0.4]}
-          intensity={isWalkthrough ? 1.4 : 1.7}
+          position={inside && interior ? interior.sun.map((v) => v * (span * 1.5 + 8)) : [span * 0.55, span * 1.1 + 6, span * 0.4]}
+          intensity={inside ? 2.6 : 1.7}
           color="#fff9f2"
           shadow-mapSize={[2048, 2048]}
-          shadow-bias={-0.0004}
+          shadow-bias={inside ? -0.0002 : -0.0004}
           shadow-normalBias={0.02}
           shadow-camera-left={-span * 0.8}
           shadow-camera-right={span * 0.8}
           shadow-camera-top={span * 0.8}
           shadow-camera-bottom={-span * 0.8}
-          shadow-camera-near={0.5}
-          shadow-camera-far={span * 4 + 30}
+          shadow-camera-near={inside ? span * 0.5 : 0.5}      // a tight range keeps shadows exact indoors
+          shadow-camera-far={inside ? span * 2.5 + 16 : span * 4 + 30}
         />
         <pointLight position={[-6, 4, -6]} intensity={0.35} color="#fff1e6" />
         <pointLight position={[6, 3, 6]} intensity={0.25} color="#ffffff" />
 
         {/* Studio background; fog fades to the same colour so far edges don't go dark. */}
-        {confirmedLayout && <color attach="background" args={[isWalkthrough ? '#e6ecf2' : SCENE_BG]} />}
+        {confirmedLayout && <color attach="background" args={[inside ? '#e6ecf2' : SCENE_BG]} />}
         <fog attach="fog" args={[SCENE_BG, span * 1.2 + 6, span * 4 + 20]} />
 
         {/* Soft contact shadows where walls and doors meet the floor */}
+        <StillShadows />
         {confirmedLayout && (
           <ContactShadows
+            frames={1}
             position={[0, 0.004, 0]}
             scale={span * 1.3 + 4}
             resolution={1024}
-            far={wallHeight}
+            far={wallHeight - 0.02}     // stops short of the ceilings
             blur={2.4}
             opacity={0.45}
             color="#3a342c"
@@ -1352,7 +1343,13 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
               surfaceCustomizations={surfaceCustomizations}
               showDoors={showDoors}
               doorOpenPct={isCinematic ? 100 : doorOpenPct}   // the tour walks through doorways, so open them
+              openingSides={interior.sides}
             />
+            <Boxes boxes={joinery} material={joineryMat} castShadow />
+            <Boxes boxes={frames.doors} material={casingMat} />
+            {daylight && <RoomLight volume={daylight} height={wallHeight} on={inside ? 1 : 0.6} />}
+            {inside && daylight && <Ceilings rooms={interior.rooms} roof={daylight.roof} height={wallHeight} />}
+            {inside && <Outside span={span} />}
 
             <Floor3D
               width={floor_w}
@@ -1389,7 +1386,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
 
             {/* Auto-placed static furniture */}
             {shownFurniture.length > 0 && (
-              <Furniture3D items={shownFurniture} ox={cx * scale} oz={cy * scale} />
+              <FurnitureMerged items={shownFurniture} ox={cx * scale} oz={cy * scale} />
             )}
 
             {/* Soft border indicator */}
