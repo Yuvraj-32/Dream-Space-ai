@@ -25,6 +25,8 @@ import { planViews, firstRoom } from './roomViews'
 import { roomLabels } from './roomNames'
 import { pictureOf, imageName, download } from './saveImage'
 import { buildLightVolume } from './lightVolume'
+import CurvedWalls from './CurvedWalls3D'
+import { findCurves, bendRooms } from './curvedWalls'
 import { RoomLight, Boxes, Ceilings, Outside, StillShadows, Merged } from './Interior3D'
 import Furniture3D from './Furniture3D'
 import { useFurnitureModels } from './furnitureModels'
@@ -163,7 +165,7 @@ const casingMat = new THREE.MeshStandardMaterial({ color: '#3a2512', roughness: 
 const glassMat = new THREE.MeshStandardMaterial({ color: '#d3e6ea', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false })
 
 /* ─── Extruded Walls rendering with door/window gaps ──────── */
-function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, selectedSurface, surfaceCustomizations, showDoors, doorOpenPct, openingSides }) {
+function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, selectedSurface, surfaceCustomizations, showDoors, doorOpenPct, openingSides, curves }) {
   // Re-render as texture maps finish loading, so walls upgrade from their
   // flat fallback to the full PBR material without a manual refresh.
   useMaterialVersion()
@@ -175,6 +177,7 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
   const meshes = []
 
   walls.forEach((wall) => {
+    if (curves?.smooth.has(wall.id)) return           // drawn by CurvedWalls
     const wall_thickness = wallThickness(wall, scale)
     const rawP1x = (wall.x1 - cx) * scale
     const rawP1z = (wall.y1 - cy) * scale
@@ -194,21 +197,24 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
     // overlap at junctions and fill the corner square (otherwise thin
     // center-line boxes meet at a point and leave a visible gap). Openings
     // are measured from p1x below, so shifting the start keeps them aligned.
-    const ext = wall_thickness / 2
-    const p1x = rawP1x - ux * ext
-    const p1z = rawP1z - uz * ext
-    const length = rawLen + 2 * ext
+    // Where the wall flows on into a curved one there is no corner to fill (curvedWalls.js).
+    const [ext1, ext2] = (curves?.ends.get(wall.id) || [null, null]).map((e) => e ?? wall_thickness / 2)
+    const p1x = rawP1x - ux * ext1
+    const p1z = rawP1z - uz * ext1
+    const length = rawLen + ext1 + ext2
 
-    const isSelected = selectedSurface?.type === 'wall' && selectedSurface?.id === wall.id
+    // A flat piece of a curved wall (it has a door) is picked and painted with the whole curve.
+    const paint = curves?.paint.get(wall.id) || { id: wall.id, flip: false }
+    const isSelected = selectedSurface?.type === 'wall' && selectedSurface?.id === paint.id
     // Each wall stores an independent customization per visible side — 'front'
     // (local +Z) and 'back' (local -Z) — so texturing one face never touches
     // the other. wallFaceMaterials already returns a 6-entry BoxGeometry
     // material array per side; we splice the two arrays together, taking the
     // ±Z (room-facing) slot from each side and the thin edge/cap faces from
     // whichever side is set (front wins) so they aren't left untextured.
-    const wallCustom = surfaceCustomizations[wall.id] || {}
-    const frontCustom = wallCustom.front || {}
-    const backCustom = wallCustom.back || {}
+    const wallCustom = surfaceCustomizations[paint.id] || {}
+    const frontCustom = (paint.flip ? wallCustom.back : wallCustom.front) || {}
+    const backCustom = (paint.flip ? wallCustom.front : wallCustom.back) || {}
     // An unpainted wall is one plain colour: one material draws it in one go instead of six.
     const plain = !wallCustom.front && !wallCustom.back
     // Both faces cast shadows: with the inner one alone, sun leaks in along the wall's edges.
@@ -221,11 +227,12 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
       const backArr = wallFaceMaterials(
         backCustom.materialId || DEFAULT_MATERIAL_ID, backCustom.color, segLen, segHeight, wall_thickness
       )
-      return solid([frontArr[0], frontArr[1], frontArr[2], frontArr[3], frontArr[4], backArr[5]])
+      const edge = paint.flip ? backArr : frontArr
+      return solid([edge[0], edge[1], edge[2], edge[3], frontArr[4], backArr[5]])
     }
     // The clicked face's own normal says which side it is: local -Z = 'back'; the thin
     // edge/cap faces count as 'front' so a click anywhere selects a real, textureable side.
-    const sideFromClick = (e) => (e.face?.normal.z < -0.5 ? 'back' : 'front')
+    const sideFromClick = (e) => ((e.face?.normal.z < -0.5) !== paint.flip ? 'back' : 'front')
 
     // Filter and project openings belonging to this wall
     const wallOpenings = (openings || [])
@@ -266,7 +273,7 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
             position={[sx, wall_height / 2, sz]}
             rotation={[0, -angle, 0]}
             material={faceMats(seg_len, wall_height)}
-            onClick={(e) => { e.stopPropagation(); onSelectWall?.(wall.id, sideFromClick(e)); }}
+            onClick={(e) => { e.stopPropagation(); onSelectWall?.(paint.id, sideFromClick(e)); }}
           >
             <boxGeometry args={[seg_len, wall_height, wall_thickness]} />
           </mesh>
@@ -305,7 +312,7 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
               position={[sx, lintel_y, sz]}
               rotation={[0, -angle, 0]}
               material={faceMats(seg_len, lintel_h)}
-              onClick={(e) => { e.stopPropagation(); onSelectWall?.(wall.id, sideFromClick(e)); }}
+              onClick={(e) => { e.stopPropagation(); onSelectWall?.(paint.id, sideFromClick(e)); }}
             >
               <boxGeometry args={[seg_len, lintel_h, wall_thickness]} />
             </mesh>
@@ -402,7 +409,7 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
               position={[sx, window_sill / 2, sz]}
               rotation={[0, -angle, 0]}
               material={faceMats(seg_len, window_sill)}
-              onClick={(e) => { e.stopPropagation(); onSelectWall?.(wall.id, sideFromClick(e)); }}
+              onClick={(e) => { e.stopPropagation(); onSelectWall?.(paint.id, sideFromClick(e)); }}
             >
               <boxGeometry args={[seg_len, window_sill, wall_thickness]} />
             </mesh>
@@ -432,7 +439,7 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
               position={[sx, lintel_y, sz]}
               rotation={[0, -angle, 0]}
               material={faceMats(seg_len, lintel_h)}
-              onClick={(e) => { e.stopPropagation(); onSelectWall?.(wall.id, sideFromClick(e)); }}
+              onClick={(e) => { e.stopPropagation(); onSelectWall?.(paint.id, sideFromClick(e)); }}
             >
               <boxGeometry args={[seg_len, lintel_h, wall_thickness]} />
             </mesh>
@@ -483,7 +490,7 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
           position={[sx, wall_height / 2, sz]}
           rotation={[0, -angle, 0]}
           material={faceMats(seg_len, wall_height)}
-          onClick={(e) => { e.stopPropagation(); onSelectWall?.(wall.id, sideFromClick(e)); }}
+          onClick={(e) => { e.stopPropagation(); onSelectWall?.(paint.id, sideFromClick(e)); }}
         >
           <boxGeometry args={[seg_len, wall_height, wall_thickness]} />
         </mesh>
@@ -1057,10 +1064,18 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
   )
   const shownFurniture = useMemo(() => (showFurniture ? furniture : []), [showFurniture, furniture])
   // Ceilings, skirting, window frames and daylight (interior.js, lightVolume.js).
-  const layoutRooms = confirmedLayout?.rooms || detection?.rooms
+  const flatRooms = confirmedLayout?.rooms || detection?.rooms
+  const curves = useMemo(
+    () => findCurves(confirmedLayout?.walls, confirmedLayout?.openings, cx, cy, scale),
+    [confirmedLayout, cx, cy, scale]
+  )
+  const layoutRooms = useMemo(
+    () => bendRooms(flatRooms, confirmedLayout?.walls, curves, cx, cy, scale),
+    [flatRooms, confirmedLayout, curves, cx, cy, scale]
+  )
   const interior = useMemo(
-    () => (confirmedLayout ? planInterior({ walls: confirmedLayout.walls, openings: confirmedLayout.openings, rooms: layoutRooms, cx, cy, scale }) : null),
-    [confirmedLayout, layoutRooms, cx, cy, scale]
+    () => (confirmedLayout ? planInterior({ walls: confirmedLayout.walls, openings: confirmedLayout.openings, rooms: layoutRooms, cx, cy, scale, curves }) : null),
+    [confirmedLayout, layoutRooms, cx, cy, scale, curves]
   )
   const daylight = useMemo(() => (interior?.light.walls.length ? buildLightVolume(interior.light) : null), [interior])
   const frames = useMemo(() => (interior ? frameBoxes(interior.doorsAndWindows, wallHeight) : null), [interior, wallHeight])
@@ -1414,7 +1429,21 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
               showDoors={showDoors}
               doorOpenPct={isCinematic ? 100 : doorOpenPct}   // the tour walks through doorways, so open them
               openingSides={interior.sides}
+              curves={curves}
             />
+            {curves.curves.length > 0 && (
+              <CurvedWalls
+                curves={curves.curves}
+                rooms={interior.rooms}
+                sides={interior.sides}
+                wallHeight={wallHeight}
+                onSelectWall={(id, side) => setSelectedSurface({ type: 'wall', id, side })}
+                selectedSurface={isWalkthrough || isCinematic ? null : selectedSurface}
+                surfaceCustomizations={surfaceCustomizations}
+                glass={glassMat}
+                joinery={joineryMat}
+              />
+            )}
             <Boxes boxes={joinery} material={joineryMat} castShadow />
             <Boxes boxes={frames.doors} material={casingMat} />
             {daylight && <RoomLight volume={daylight} height={wallHeight} on={inside ? 1 : 0.6} />}
@@ -1440,7 +1469,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
             {/* Per-room floor patches — each room tiles independently, sitting
                 just above the base floor plane. */}
             <RoomFloors
-              rooms={confirmedLayout?.rooms || detection?.rooms}
+              rooms={layoutRooms}
               cx={cx}
               cy={cy}
               scale={scale}

@@ -15,7 +15,7 @@ const LINTEL_MIN = 0.15
 
 export const SKIRTING_H = 0.09
 export const SKIRTING_T = 0.012
-const NO_SKIRTING = new Set(['bath', 'outdoor', 'garage'])   // tiled walls, or not a finished room
+export const NO_SKIRTING = new Set(['bath', 'outdoor', 'garage'])   // tiled walls, or not a finished room
 
 /** Bottom and top of an opening. `types`: room types on either side of its wall. */
 export function openingHeights(kind, wallHeight, types = []) {
@@ -157,11 +157,12 @@ export function wallThickness(wall, scale) {
 const LIGHT_HEIGHT = 3      // the daylight is worked out for a normal ceiling, not again per height
 
 /**
- * Everything above for a confirmed layout (image px) at once.
+ * Everything above for a confirmed layout (image px) at once. curves: findCurves (curvedWalls.js); the
+ * skirting and window frames of curved walls are left to them.
  * -> {rooms, sides: Map(opening id -> room types beside it), skirting: [box], doorsAndWindows,
  *     light: input for buildLightVolume, sun: [x, y, z]}
  */
-export function planInterior({ walls, openings, rooms: detected, cx, cy, scale }) {
+export function planInterior({ walls, openings, rooms: detected, cx, cy, scale, curves }) {
   const rooms = worldRooms(detected, cx, cy, scale)
   const sides = new Map(), skirting = [], found = [], lightWindows = [], lightDoors = [], sunWindows = []
   const indoors = (r) => !!r && r.type !== 'outdoor' && r.type !== 'garage'
@@ -173,7 +174,7 @@ export function planInterior({ walls, openings, rooms: detected, cx, cy, scale }
     const thickness = wallThickness(w, scale), ux = (x2 - x1) / length, uz = (z2 - z1) / length
     const wall = { x: x1, z: z1, ux, uz, length, thickness }, yaw = -Math.atan2(uz, ux)
     lightWalls.push({ x1, z1, x2, z2, thickness })
-    const doors = []
+    const doors = [], curved = !!curves?.smooth.has(w.id)
     for (const op of openings || []) {
       if (op.wallId !== w.id) continue
       const at = ((op.x - cx) * scale - x1) * ux + ((op.y - cy) * scale - z1) * uz
@@ -185,7 +186,7 @@ export function planInterior({ walls, openings, rooms: detected, cx, cy, scale }
       const types = [front?.type, back?.type].filter(Boolean)
       sides.set(op.id, types)
       const kind = op.type === 'door' ? 'door' : 'window'
-      found.push({ id: op.id, kind, x, z, yaw, width: t2 - t1, thickness, types })
+      if (!curved) found.push({ id: op.id, kind, x, z, yaw, width: t2 - t1, thickness, types })
       if (kind === 'door') { doors.push([t1, t2]); lightDoors.push({ x, z, width: t2 - t1 }) }
       if (kind === 'door' && !isSliding(op)) continue
       const inside = rooms.length ? [front && indoors(front) && 1, back && indoors(back) && -1].filter(Boolean) : [1, -1]
@@ -196,6 +197,7 @@ export function planInterior({ walls, openings, rooms: detected, cx, cy, scale }
         sunWindows.push({ nx: uz * inside[0], nz: -ux * inside[0], area: (t2 - t1) * (head - sill) })
       }
     }
+    if (curved) continue
     for (const r of skirtingRuns(rooms, wall, doors)) {
       const t = (r.t1 + r.t2) / 2, off = r.side * (thickness / 2 + SKIRTING_T / 2)
       skirting.push({ x: x1 + t * ux - uz * off, y: SKIRTING_H / 2, z: z1 + t * uz + ux * off, sx: r.t2 - r.t1, sy: SKIRTING_H, sz: SKIRTING_T, yaw })

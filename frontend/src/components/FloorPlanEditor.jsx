@@ -94,6 +94,7 @@ function toImageWalls(walls, ratio) {
     ...(w.orig ?? { x1: Math.round(w.x1 / rx), y1: Math.round(w.y1 / ry), x2: Math.round(w.x2 / rx), y2: Math.round(w.y2 / ry) }),
     wall_type: w.wall_type,
     ...(w.thickness ? { thickness: w.thickness } : {}),          // image px; 3D falls back to 15 cm
+    ...(w.curve != null ? { curve: w.curve } : {}),              // a piece of a curved wall: 3D draws them as one
   }))
 }
 
@@ -243,6 +244,7 @@ export default function FloorPlanEditor({ imageUrl, detection, planSource, onCon
         y2:   Math.round(w.y2 * ry),
         wall_type: w.wall_type,
         thickness: w.thickness,
+        curve: w.curve,
         orig: { x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 },   // image px, until the designer moves it
       })))
 
