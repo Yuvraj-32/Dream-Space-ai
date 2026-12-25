@@ -159,14 +159,23 @@ def ground_truth(prims, mm=MM_PER_UNIT):
             o = boxes.get(key)
             boxes[key] = b if o is None else (min(o[0], b[0]), min(o[1], b[1]), max(o[2], b[2]), max(o[3], b[3]))
     m = lambda b: tuple(v * u for v in b)                                       # noqa: E731
-    seg = lambda p: tuple(v * u for v in p["p"])                                # noqa: E731
+
+    def segs(p):                                       # an arc is followed, not cut short between its ends
+        if p["kind"] == "line":
+            return [tuple(v * u for v in p["p"])]
+        sweep = (p["a1"] - p["a0"]) % 360.0
+        n = max(1, math.ceil(sweep / 6.0))
+        at = [math.radians(p["a0"] + sweep * k / n) for k in range(n + 1)]
+        pts = [((p["cx"] + p["r"] * math.cos(a)) * u, (p["cy"] + p["r"] * math.sin(a)) * u) for a in at]
+        return [(*a, *b) for a, b in zip(pts, pts[1:])]
+
     return {
         "doors": [(DOORS[s], m(b)) for (s, _), b in boxes.items() if s in DOORS],
         "windows": [m(b) for (s, _), b in boxes.items() if s in WINDOWS],
         "ignore": [m(b) for (s, _), b in boxes.items() if s == OPENING_SYMBOL],
-        "wall_segs": [seg(p) for p in prims if p["sem"] == WALL and p["kind"] in ("line", "arc")],
-        "opening_segs": [seg(p) for p in prims if p["sem"] in WINDOWS or p["sem"] == CURTAIN
-                         if p["kind"] in ("line", "arc")],
+        "wall_segs": [s for p in prims if p["sem"] == WALL and p["kind"] in ("line", "arc") for s in segs(p)],
+        "opening_segs": [s for p in prims if p["sem"] in WINDOWS or p["sem"] == CURTAIN
+                         if p["kind"] in ("line", "arc") for s in segs(p)],
         "furniture": any(p["sem"] in FURNITURE for p in prims),
         "tile_m": TILE_UNITS * mm / 1000.0, "mm": mm,
     }

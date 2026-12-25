@@ -24,12 +24,13 @@ _PATH_KINDS = {"LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "ELLIPSE", "SPLINE"}
 
 
 class Rec:
-    __slots__ = ("layer", "kind", "block", "bbox", "segs", "text", "arc", "top", "middle")
+    __slots__ = ("layer", "kind", "block", "bbox", "segs", "text", "arc", "top", "middle", "curves")
 
-    def __init__(self, layer, kind, block, bbox, segs=None, text=None, arc=None, top=-1, middle=None):
+    def __init__(self, layer, kind, block, bbox, segs=None, text=None, arc=None, top=-1, middle=None, curves=None):
         self.layer, self.kind, self.block, self.bbox = layer, kind, block, bbox
         self.segs, self.text, self.arc, self.top = segs, text, arc, top
         self.middle = middle                     # of a text: about where its middle is printed
+        self.curves = curves                     # curved parts of a polyline, spline or oval: rows of close points
 
     @property
     def center(self):
@@ -150,6 +151,30 @@ def _text_middle(e, kind, text):
         return None
 
 
+def _curved_parts(path, tol):
+    """The curved stretches of a path as rows of points `tol` from the true curve; big ones only."""
+    from ezdxf.path import Command, Path
+
+    out, run, at = [], None, path.start
+    for cmd in path.commands():
+        if cmd.type in (Command.CURVE3_TO, Command.CURVE4_TO):
+            if run is None:
+                run = Path(at)
+            if cmd.type == Command.CURVE4_TO:
+                run.curve4_to(cmd.end, cmd.ctrl1, cmd.ctrl2)
+            else:
+                run.curve3_to(cmd.end, cmd.ctrl)
+        elif run is not None:
+            out.append(run)
+            run = None
+        at = cmd.end
+    if run is not None:
+        out.append(run)
+    rows = [[(v.x, v.y) for v in p.flattening(tol)] for p in out]
+    return [r for r in rows if max(b - a for a, b in zip(*[(f(p[0] for p in r), f(p[1] for p in r)) for f in (min, max)]))
+            >= 100 * tol] or None
+
+
 def _record_for(e, layer, block, top, flat_tol):
     """One flattened record for a non-INSERT entity, or None to skip."""
     from ezdxf import path as ezpath
@@ -162,7 +187,8 @@ def _record_for(e, layer, block, top, flat_tol):
 
     if kind in _PATH_KINDS:
         try:
-            pts = [(v.x, v.y) for v in ezpath.make_path(e).flattening(flat_tol)]
+            path = ezpath.make_path(e)
+            pts = [(v.x, v.y) for v in path.flattening(flat_tol)]
         except Exception:
             return None
         if len(pts) < 2:
@@ -179,7 +205,11 @@ def _record_for(e, layer, block, top, flat_tol):
             arc = (c.x, c.y, float(e.dxf.radius), sweep, sp.x, sp.y, ep.x, ep.y)
         elif kind == "ELLIPSE":
             arc = _ellipse_arc(e)
-        return Rec(layer, kind, block, _bbox_of_points(pts), segs=_segments_from_points(pts), arc=arc, top=top)
+        curves = None
+        if kind != "CIRCLE" and not (arc and kind != "LWPOLYLINE"):
+            curves = _curved_parts(path, flat_tol / 8.0)       # curves.py reads curved walls from these
+        return Rec(layer, kind, block, _bbox_of_points(pts), segs=_segments_from_points(pts), arc=arc, top=top,
+                   curves=curves)
 
     if kind in ("TEXT", "MTEXT"):
         try:

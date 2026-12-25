@@ -14,7 +14,7 @@ import pickle
 import sys
 import time
 
-from . import ai_assist, confidence, linereader
+from . import ai_assist, confidence, curves, linereader
 from .converter import CadError
 from .layers import ROLES, _name_role
 from .loader import NAME_TO_M
@@ -28,7 +28,7 @@ from .rooms import find_rooms, name_stair_rooms
 from .sliding import place_sliding
 from .swings import place_swings
 from .tidy import tidy_walls
-from .walls import build_walls
+from .walls import build_walls, extend_to_junctions
 
 log = logging.getLogger(__name__)
 
@@ -160,22 +160,43 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     # Door leaf lines (hinge -> arc end, one radius long) are not wall faces.
     door_arcs = [a[:8] for a in loose_arcs] + [a[:8] for blk in door_blocks for a in blk["arcs"]]
     wall_segs, leaves_dropped = drop_door_leaves(wall_segs, door_arcs)
-    walls, wall_info = build_walls(wall_segs, wall_arcs)
+    # Curved walls are read first and kept apart: the straight-wall rules would break them up.
+    faces = curves.collect(records, members, roles, symbol_kind, to_m, mpu)
+    bends = curves.find_curves(faces)
+    walls, wall_info = build_walls(curves.unused_segments(wall_segs, faces), curves.unused_arcs(wall_arcs, faces))
     walls, leaf_walls = drop_leaf_walls(walls, door_arcs)
+    bends = curves.add_single(bends, walls, faces, wall_info["mode"] == "single_line")
+    walls = curves.connect(bends, walls, extend_to_junctions)
+    bends, panels, curve_swings = curves.cut_openings(
+        bends, walls, faces, loose_arcs + [a for blk in door_blocks for a in blk["arcs"]])
+    in_gaps, gap_swings = curves.fill_gaps(bends, walls, faces, [a for a in door_arcs if a not in curve_swings])
+    panels, curve_swings = panels + in_gaps, curve_swings + gap_swings
+    curved, curve_of, curved_openings = curves.pieces(bends, panels)
+    wall_info["curved_walls"], wall_info["curved_pieces"] = len(bends), len(curved)
+    # Openings standing in a curved wall are done: not to be read again.
+    loose_arcs = [a for a in loose_arcs if a[:8] not in curve_swings]
+    door_blocks = [blk for blk in door_blocks if not any(a[:8] in curve_swings for a in blk["arcs"])]
+    window_segs = curves.unused_segments(window_segs, faces, "window")
+    window_blocks = [blk for blk in window_blocks if not curves.on_panel(blk["points"], panels)]
     wall_info["door_leaf_lines_removed"] = leaves_dropped
     wall_info["door_leaf_walls_removed"] = leaf_walls
     raw_walls = list(walls)
     walls, openings = find_openings(walls, loose_arcs, door_blocks, window_blocks, window_segs)
     # Windows drawn as plain lines (any layer) leave gaps in the walls: bridge them.
+    openings = openings + curved_openings
     walls, gap_windows = bridge_windows(walls, all_segs, [(o["x"], o["y"]) for o in openings])
     openings = openings + gap_windows
     # Doors drawn half open, or with small leaves: no quarter circle for find_openings to read.
-    walls, openings, _ = place_swings(walls, openings, raw_walls, all_arcs, all_segs + symbol_segs,
+    walls, openings, _ = place_swings(walls, openings, raw_walls, [a for a in all_arcs if a[:8] not in curve_swings],
+                                      all_segs + symbol_segs,
                                       opening_segs + symbol_segs)
     walls, openings, sliding = place_sliding(walls, openings, raw_walls, all_segs + symbol_segs, opening_segs)
     # Doors none of these rules could read: a small trained network looks at every line (linereader.py).
     walls, openings, read_doors = _read_doors(records, members, layer_roles or {}, seg_m, arc_m, walls, openings)
-    walls, tidy_stats = tidy_walls(walls, openings)   # fixtures/stair blobs/stubs out, open corners closed
+    # fixtures/stair blobs/stubs out, open corners closed
+    walls, tidy_stats = tidy_walls(walls, openings, curved)
+    curve_of = [None] * len(walls) + curve_of
+    walls, raw_walls = list(walls) + curved, raw_walls + curved
 
     ppm = TARGET_LONG_PX / (max(W_m, H_m) + 2 * MARGIN_M)
     img_w = int(math.ceil((W_m + 2 * MARGIN_M) * ppm))
@@ -196,7 +217,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         if ai_det is not None:
             ai_doors = [(o["x"] / ppm - MARGIN_M, H_m + MARGIN_M - o["y"] / ppm)
                         for o in ai_det["openings"] if o["type"] == "door"]
-            sure = [bool(o.get("sliding") or o.get("part_swing") or "reader" in o) for o in openings]
+            sure = [bool(o.get("sliding") or o.get("part_swing") or "reader" in o or "curved" in o) for o in openings]
             settled = [o for o, s in zip(openings, sure) if s]             # their doorway is certain: not moved
             rest = [o for o, s in zip(openings, sure) if not s]
             openings, moved = ai_assist.referee_doors(rest, door_arcs, ai_doors)
@@ -211,7 +232,8 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     scene = _scene(records, members, roles, symbol_kind, seg_m, arc_m, raw_walls, walls, rooms, texts)
     possible = []                          # too unlikely to put in the plan: offered as suggestions
     for o, e in zip(openings, confidence.evidence_for(openings, scene)):
-        o.update(confidence.reader_score(o["reader"]) if "reader" in o else confidence.score(e))
+        o.update(confidence.reader_score(o["reader"]) if "reader" in o else
+                 curves.score(o) if "curved" in o else confidence.score(e))
         if o["confidence_level"] == "low":
             possible.append(o)
     openings = [o for o in openings if o["confidence_level"] != "low"]
@@ -225,6 +247,9 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
                        x0, y1, ppm * mpu, MARGIN_M * ppm, MARGIN_M * ppm)
 
     result = _to_schema(walls, openings, rooms, px, ppm, img_w, img_h)
+    for w, n in zip(result["walls"], curve_of):
+        if n is not None:
+            w["curve"] = n                 # pieces with the same number are one curved wall
     result["possible_openings"] = _openings_schema(possible, px, ppm, "possible")
     if not rooms and ai_det is not None and len(ai_det["rooms"]) >= ai_assist.FALLBACK_MIN_ROOMS:
         # Last resort: the rules found no rooms at all (unusual layers or drawing style);

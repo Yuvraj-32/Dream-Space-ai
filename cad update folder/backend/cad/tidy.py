@@ -63,9 +63,12 @@ def _components(walls):
     return list(groups.values())
 
 
-def drop_fixtures_and_blobs(walls, openings):
-    drop = set()
+def drop_fixtures_and_blobs(walls, openings, fixed=()):
+    drop, own = set(), len(walls)
+    walls = list(walls) + list(fixed)
     for ids in _components(walls):
+        if any(i >= own for i in ids):
+            continue                       # joined to a curved wall: not a fixture
         xs = [v for i in ids for v in (walls[i][0], walls[i][2])]
         ys = [v for i in ids for v in (walls[i][1], walls[i][3])]
         extent = max(max(xs) - min(xs), max(ys) - min(ys))
@@ -73,31 +76,34 @@ def drop_fixtures_and_blobs(walls, openings):
         if (len(ids) >= FIXTURE_MIN_PIECES and extent <= FIXTURE_MAX_M and total <= FIXTURE_MAX_LEN
                 and not any(_carries_opening(walls[i], openings) for i in ids)):
             drop.update(ids)
+    walls = walls[:own]
     for i, w in enumerate(walls):
         if w[4] > BLOB_MIN_T and _len(w) <= BLOB_MAX_LEN and not _carries_opening(w, openings):
             drop.add(i)
     return [w for i, w in enumerate(walls) if i not in drop], len(drop)
 
 
-def drop_stubs(walls, openings):
+def drop_stubs(walls, openings, fixed=()):
     """A short piece with one free end and one end on another wall."""
     drop = set()
+    others = list(walls) + list(fixed)
     for i, w in enumerate(walls):
         if _len(w) > STUB_MAX or _carries_opening(w, openings):
             continue
         ends = [(w[0], w[1]), (w[2], w[3])]
         touching = [any(_dist(p[0], p[1], o) <= (w[4] + o[4]) / 2.0 + 0.08
-                        for j, o in enumerate(walls) if j != i) for p in ends]
+                        for j, o in enumerate(others) if j != i) for p in ends]
         if touching.count(True) == 1:
             drop.add(i)
     return [w for i, w in enumerate(walls) if i not in drop], len(drop)
 
 
-def close_corners(walls, openings):
+def close_corners(walls, openings, fixed=()):
     """Extend a free wall end onto the perpendicular wall it stops just short of."""
-    walls = [list(w) for w in walls]
+    own = len(walls)
+    walls = [list(w) for w in list(walls) + list(fixed)]
     closed = 0
-    for i, w in enumerate(walls):
+    for i, w in enumerate(walls[:own]):
         L = _len(w)
         ux, uy = (w[2] - w[0]) / L, (w[3] - w[1]) / L
         for end in (0, 1):
@@ -130,12 +136,13 @@ def close_corners(walls, openings):
                 L = _len(w)
                 ux, uy = (w[2] - w[0]) / L, (w[3] - w[1]) / L
                 closed += 1
-    return [tuple(w) for w in walls], closed
+    return [tuple(w) for w in walls[:own]], closed
 
 
-def tidy_walls(walls, openings):
-    """Returns (walls, stats)."""
-    walls, fixtures = drop_fixtures_and_blobs(walls, openings)
-    walls, stubs = drop_stubs(walls, openings)
-    walls, corners = close_corners(walls, openings)
+def tidy_walls(walls, openings, fixed=()):
+    """Returns (walls, stats). `fixed`: pieces of curved walls (curves.py), which count as neighbours
+    but are never changed, dropped or returned."""
+    walls, fixtures = drop_fixtures_and_blobs(walls, openings, fixed)
+    walls, stubs = drop_stubs(walls, openings, fixed)
+    walls, corners = close_corners(walls, openings, fixed)
     return walls, {"fixture_walls_dropped": fixtures, "stubs_dropped": stubs, "corners_closed": corners}

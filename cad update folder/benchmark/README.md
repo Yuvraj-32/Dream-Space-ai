@@ -152,6 +152,24 @@ Found = each real door matched to at most one detected door. Still missed on che
 cupboard and shaft doors with no wall on the wall layer to stand in, 36 drawn without an arc (15 a bare leaf, 14 folding
 zigzags), 13 wide leaves with a free end, 8 shallow arcs without a leaf in one building, and a few others.
 
+## Curved walls (backend/cad/curves.py)
+
+Curves are read before the straight-wall rules, from arcs, bulged and splined polylines, ovals, many-sided lines and
+single lines, with the windows and doors that stand in them. They leave as short straight pieces (the rest of the app
+knows straight walls only); pieces with the same `curve` number are one wall. Old code -> new code:
+
+| set                                   | walls found      | windows found  | wrong windows | doors          |
+|---------------------------------------|------------------|----------------|---------------|----------------|
+| our 10 plans                          | 98.9 -> 99.4%    | 57 -> 60 of 62 | 1 -> 1        | same           |
+| 124 FloorPlanCAD tiles with curves    | 79.6 -> 79.8%    | 39 -> 39 of 85 | 25 -> 37      | same           |
+| 47 ordinary tiles                     | same             | same           | same          | same           |
+
+The 124 gain little: their curves are nearly all plain arcs, which the old code read too. All 12 extra "wrong" windows
+there are curved glass on the drawing's own window layer that the dataset labels as wall (two tiles). Not a clean unseen
+set: 20 tiles were used while building, and two faults seen in the other 104 were then fixed. The confidence of
+curved windows and doors is set by rule, not measured. The bay's third glass pane (win13) was added to simple_c0.json, and
+floorplancad.py now follows labelled arcs instead of cutting straight between their ends.
+
 ## Line reader (backend/cad/linereader.py, readerdoors.py): on by default
 
 A small network (109,000 weights, runs in numpy) reads every line as wall, window, door or other from the lines around
