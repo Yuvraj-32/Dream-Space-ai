@@ -5,12 +5,14 @@ Run from backend/:  venv/Scripts/python.exe -m pytest "../cad update folder/back
 import math
 
 import ezdxf
+import numpy as np
 import pytest
 
 from cad.loader import _record_for
 from cad.openings import _door_from_arc
 from cad.orphans import _shift
 from cad.rooms import find_rooms
+from cad.spaces import boxes
 from cad.vocab import names_furniture, room_type_for
 from cad.walls import build_walls
 
@@ -190,3 +192,15 @@ def test_door_is_not_put_in_front_of_a_solid_wall():
     arc = (9.0, 3.0, 0.9, 90.0, 8.1, 3.0, 9.0, 2.1)
     door = _door_from_arc(arc, [wall])
     assert door["x"] == pytest.approx(9.0, abs=0.05) and door["y"] == pytest.approx(2.55, abs=0.05)
+
+
+def test_boxes_hold_each_space_exactly():
+    """Numbers may be missing, and spaces may share rows and columns."""
+    labels = np.zeros((40, 60), np.int32)
+    labels[2:9, 5:30], labels[20:39, 0:4], labels[4:6, 10:12], labels[39, 59] = 1, 4, 7, 9
+    found = boxes(labels)
+    assert set(found) == {1, 4, 7, 9}
+    for k, box in found.items():
+        ys, xs = np.nonzero(labels == k)
+        assert box == (slice(ys.min(), ys.max() + 1), slice(xs.min(), xs.max() + 1))
+    assert boxes(np.zeros((5, 5), np.int32)) == {}

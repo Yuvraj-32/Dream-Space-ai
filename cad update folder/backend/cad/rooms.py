@@ -14,7 +14,7 @@ import sys
 import cv2
 import numpy as np
 
-from .spaces import join_pieces, outlined_room
+from .spaces import boxes, join_pieces, outlined_room
 from .vocab import names_furniture, room_type_for
 
 RES = 50                 # px per metre (2 cm)
@@ -169,19 +169,19 @@ def find_rooms(walls, texts, width_m, height_m, openings=(), lines=()):
     named_at = _label_pixels(texts, labels, to_px)
 
     rooms = []
-    for lb in (int(v) for v in np.unique(labels) if v):
-        mask = (labels == lb).astype(np.uint8)
-        x, y, w, h = cv2.boundingRect(mask)
+    for lb, (rows, cols) in boxes(labels).items():
+        mask = (labels[rows, cols] == lb).astype(np.uint8)
+        y, x, (h, w) = rows.start, cols.start, mask.shape
         area_m2 = int(mask.sum()) / (RES * RES)
         if area_m2 < MIN_ROOM_M2:
             continue
-        cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE, offset=(int(x), int(y)))
         cnt = max(cnts, key=cv2.contourArea)
         approx = cv2.approxPolyDP(cnt, 0.03 * RES, True)
         if len(approx) < 3:
             continue
         ys, xs = np.nonzero(mask)
-        cx_m, cy_m = to_m(float(xs.mean()), float(ys.mean()))
+        cx_m, cy_m = to_m(float(xs.mean()) + x, float(ys.mean()) + y)
         named = []
         for px, py, tx, ty, text in named_at:
             if labels[py, px] == lb:

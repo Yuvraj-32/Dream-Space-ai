@@ -39,13 +39,28 @@ class Piece:
         self.names, self.doors = self.names + o.names, self.doors + o.doors
 
 
+def boxes(labels):
+    """{number: (rows, columns)} of every space, as slices. Working inside a space's own box instead of on the
+    whole picture gives the same answer; on a 100 m building with 80 rooms it saves most of a minute."""
+    n = int(labels.max()) + 1
+    lo, hi = np.full((n, 2), max(labels.shape)), np.full((n, 2), -1)
+    for axis, lines in ((0, labels), (1, labels.T)):       # row by row, then column by column
+        for i, line in enumerate(lines):
+            here = np.flatnonzero(np.bincount(line, minlength=n))
+            lo[here, axis] = np.minimum(lo[here, axis], i)
+            hi[here, axis] = i
+    return {k: (slice(lo[k, 0], hi[k, 0] + 1), slice(lo[k, 1], hi[k, 1] + 1)) for k in range(1, n) if hi[k, 0] >= 0}
+
+
 def _contacts(labels, seams):
-    """-> {(a, b): [(length, horizontal, seam id)]}: the spaces that face each other across a seam."""
+    """-> ({(a, b): [(length, horizontal, seam id)]}: the spaces that face each other across a seam,
+    the seams' own numbering, {seam: spaces it touches}, {seam: its box})."""
     H, W = labels.shape
     n, comp, stats, _ = cv2.connectedComponentsWithStats(seams.astype(np.uint8), connectivity=8)
-    out, touching = {}, {}
+    out, touching, where = {}, {}, {}
     for s in range(1, n):
         x, y, w, h, _ = (int(v) for v in stats[s])
+        where[s] = (slice(y, y + h), slice(x, x + w))
         x0, y0, x1, y1 = max(0, x - 2), max(0, y - 2), min(W, x + w + 2), min(H, y + h + 2)
         here = (comp[y0:y1, x0:x1] == s).astype(np.uint8)
         ring = cv2.dilate(here, np.ones((3, 3), np.uint8)).astype(bool) & ~here.astype(bool)
@@ -63,7 +78,7 @@ def _contacts(labels, seams):
                 length = min(sides[a][not horizontal], sides[b][not horizontal])
                 if length >= MIN_SIDE_PX:
                     out.setdefault((a, b), []).append((int(length), bool(horizontal), s))
-    return out, comp, touching
+    return out, comp, touching, where
 
 
 def join_pieces(labels, stats, seams, names, door_points, res, min_room_m2):
@@ -81,7 +96,7 @@ def join_pieces(labels, stats, seams, names, door_points, res, min_room_m2):
     for pts in door_points:
         for k in {int(labels[y, x]) for x, y in pts if 0 <= x < W and 0 <= y < H} - {0}:
             P[k].doors += 1
-    links, comp, touching = _contacts(labels, seams)
+    links, comp, touching, where = _contacts(labels, seams)
     parent = {k: k for k in P}
 
     def root(k):
@@ -139,11 +154,13 @@ def join_pieces(labels, stats, seams, names, door_points, res, min_room_m2):
     for s, around in touching.items():                     # a seam inside one room is floor again
         roots = {root(k) for k in around}
         if len(roots) == 1 and len(around) > 1:
-            joined[comp == s] = out[next(iter(around))]
-    for k in np.unique(joined[joined > 0]):                # joined on paper, but a wall end still parts them
-        n, part, st, _ = cv2.connectedComponentsWithStats((joined == k).astype(np.uint8), connectivity=4)
+            joined[where[s]][comp[where[s]] == s] = out[next(iter(around))]
+    top = int(joined.max())
+    for k, box in boxes(joined).items():                   # joined on paper, but a wall end still parts them
+        n, part, st, _ = cv2.connectedComponentsWithStats((joined[box] == k).astype(np.uint8), connectivity=4)
         for i in sorted(range(1, n), key=lambda i: -st[i, 4])[1:]:
-            joined[part == i] = joined.max() + 1 if st[i, 4] >= min_px else 0
+            top += int(st[i, 4] >= min_px)
+            joined[box][part == i] = top if st[i, 4] >= min_px else 0
     return joined
 
 
