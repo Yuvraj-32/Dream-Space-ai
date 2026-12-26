@@ -170,10 +170,19 @@ set: 20 tiles were used while building, and two faults seen in the other 104 wer
 curved windows and doors is set by rule, not measured. The bay's third glass pane (win13) was added to simple_c0.json, and
 floorplancad.py now follows labelled arcs instead of cutting straight between their ends.
 
-## Line reader (backend/cad/linereader.py, readerdoors.py): on by default
+## Wall thickness (backend/cad/thickness.py)
+
+Joining wall pieces keeps the largest thickness, so one short thick stretch made a whole wall too thick (Simple Country's
+west wall: 20 cm for a wall drawn 15). Once doors and windows are known, each wall gets the thickness most of its solid
+length is drawn with; only rooms and 3D see it, the opening rules keep the joined one. 15 walls on our 11 plans change by
+1 to 15 cm; there are no thickness labels, so the bigger changes were checked by eye against the drawing. Openings and wall
+scores are the same on the 11 plans and 80 FloorPlanCAD tiles, and every room is still found. Two labelled room sizes moved:
+one 4.6 -> 3.4% off, one 2.5 -> 8.4% off (Ishver). A wall whose thickness really changes half way still gets one value.
+
+## Line reader (backend/cad/linereader.py, readerdoors.py, readerwindows.py): on by default
 
 A small network (109,000 weights, runs in numpy) reads every line as wall, window, door or other from the lines around
-it and the rest of its layer. Only its doors are used, only where the rules found no door or window, and each is flagged
+it and the rest of its layer. Its doors and windows are used only where the rules found neither, and each is flagged
 "to check". It is on since 23 Dec 2026; the environment variable `DREAMSPACE_CAD_READER=0` turns it off. Layers the user
 sets to "ignore" are not read, a plan without walls gets no doors from it, and if it fails the rules' result is used.
 
@@ -187,12 +196,52 @@ sets to "ignore" are not read, a plan without walls gets no doors from it, and i
 
 It does nothing for our own plans yet: their 3 missed doors stay missed. At first it added 5 false doors on one of them
 (folds in a bedspread), so a swing now needs a leaf or a wall beside it; the "1 -> 1" was reached with that plan in view.
-It takes 0.4 to 7 s more per plan. Its windows are not used: they were unreliable on our plans.
+It takes 0.4 to 7 s more per plan.
+
+Windows (readerwindows.py, 26 Dec 2026): only in a wall, at least two lines side by side.
+
+| set                              | windows found    | windows that aren't there |
+|----------------------------------|------------------|---------------------------|
+| check, 300 tiles                 | 328 -> 348 of 480 | 99 -> 104                |
+| check without copies, 164 tiles  | 119 -> 122 of 178 | 60 -> 60                 |
+| tune, 101 tiles                  | 32 -> 40 of 60    | 34 -> 35                 |
+| fresh, 28 tiles                  | 35 -> 35 of 52    | 11 -> 11                 |
+| our 11 plans                     | 60 -> 60 of 62    | 1 -> 2                   |
+
+Trained again with our 300 drawn plans added (training/synthetic, 26 Dec 2026), not taken over: on real drawings it was no
+better. Doors: check 966 -> 969 of 1017 (19 -> 20 false), without copies 437 -> 436, our plans the same. On our plans it did
+add three real windows the rules miss (two on Ishver, one on Popat, not in the labels) and one doubtful one.
+On two designs it had never seen it found every door (419 -> 425 of 425) and nearly every window (375 -> 424 of 425):
+it learned the drawn windows, which all look alike, and not the frames, sashes and glass lines of real offices.
+
+The weak spot this showed: our 11 plans with the wall, door and window layers merged into one. The rules then find 36 of
+62 windows instead of 60; with everything on layer 0, 4 of 50 (10 plans), and 11 with the reader. Doors: 68 of 76 (as before), and 55 of 69 on layer 0.
+
+Third training, the 300 plans redrawn with six kinds of window symbol (26 Dec 2026), also with the window step:
+
+| set                                   | doors found (false), now -> new | windows found (false), now -> new |
+|---------------------------------------|---------------------------------|-----------------------------------|
+| check, 300 tiles                      | 966 (19) -> 973 (21) of 1017    | 348 (94) -> 347 (94) of 480       |
+| check without copies, 164 tiles       | 437 (8) -> 436 (10) of 467      | 122 (54) -> 121 (57) of 178       |
+| fresh, 28 tiles                       | 100 (2) -> 100 (2) of 110       | 35 (8) -> 35 (8) of 52            |
+| our 11 plans                          | 68 (6) -> 68 (6) of 76          | 60 (2) -> 60 (1) of 62            |
+| the same, 3 layers merged into one    | 68 (6) -> 68 (6) of 76          | 36 (2) -> 39 (1) of 62            |
+| 10 of them, everything on layer 0     | 55 (7) -> 55 (7) of 69          | 11 (4) -> 17 (5) of 50            |
+
+The rule set beforehand was: switch only if doors on real drawings get no worse and it finds clearly more real windows than
+wrong ones. On tiles that are no copies it is slightly worse at doors, so walls and doors keep the old weights. Its gain is on our own plans, and the
+window symbols were chosen after looking at some of those, so expect less from a new office.
+
+In use since 26 Dec 2026, chosen by the owner: these weights for windows only (`backend/cad/linereader_windows.npz`), the old
+ones for the rest. Measured together: every door figure is the "now" one and every window figure the "new" one, so on tiles
+from other offices it finds 1 window less and 3 wrong ones more. It costs 0.1 to 1.1 s more per plan, 8 s on the largest
+(17,800 lines). Without that file the old weights read the windows too.
 
 ```bash
 python splits.py                                   # who may teach, who is a copy
 cd ../training && python line_reader_data.py       # features, git-ignored, 232 MB
 python train_line_reader.py --minutes 40           # writes backend/cad/linereader.npz
+python train_line_reader.py --minutes 40 --data fpc,own --out ../backend/cad/linereader_windows.npz    # after line_reader_data.py own
 ```
 
 Trained on FloorPlanCAD (CC BY-NC, non-commercial): retrain on owned drawings before selling the app.

@@ -23,10 +23,12 @@ from .leaves import drop_door_leaves, drop_leaf_walls, open_leaf_ends
 from .openings import attach_indices, find_openings, is_door_name, is_window_name
 from .pipeline import INSPECT_VERSION, inspect_file, session_dir
 from .readerdoors import add_doors
+from .readerwindows import add_windows
 from .render import render_preview
 from .rooms import find_rooms, name_stair_rooms
 from .sliding import place_sliding
 from .swings import place_swings
+from .thickness import redraw
 from .tidy import tidy_walls
 from .walls import build_walls, extend_to_junctions
 
@@ -164,6 +166,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     faces = curves.collect(records, members, roles, symbol_kind, to_m, mpu)
     bends = curves.find_curves(faces)
     walls, wall_info = build_walls(curves.unused_segments(wall_segs, faces), curves.unused_arcs(wall_arcs, faces))
+    drawn = wall_info.pop("pieces")
     walls, leaf_walls = drop_leaf_walls(walls, door_arcs)
     bends = curves.add_single(bends, walls, faces, wall_info["mode"] == "single_line")
     walls = curves.connect(bends, walls, extend_to_junctions)
@@ -191,11 +194,12 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
                                       all_segs + symbol_segs,
                                       opening_segs + symbol_segs)
     walls, openings, sliding = place_sliding(walls, openings, raw_walls, all_segs + symbol_segs, opening_segs)
-    # Doors none of these rules could read: a small trained network looks at every line (linereader.py).
-    walls, openings, read_doors = _read_doors(records, members, layer_roles or {}, seg_m, arc_m, walls, openings)
+    # Doors and windows none of these rules could read: a small trained network looks at every line (linereader.py).
+    walls, openings, read_doors, read_windows = _read_openings(records, members, layer_roles or {}, seg_m, arc_m, walls, openings)
     # fixtures/stair blobs/stubs out, open corners closed
     walls, tidy_stats = tidy_walls(walls, openings, curved)
     curve_of = [None] * len(walls) + curve_of
+    straight = len(walls)
     walls, raw_walls = list(walls) + curved, raw_walls + curved
 
     ppm = TARGET_LONG_PX / (max(W_m, H_m) + 2 * MARGIN_M)
@@ -227,12 +231,14 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
             ai_stats = {"used": False, "reason": "image model not available"}
 
     openings = attach_indices(walls, openings)
+    # The rules above were tuned on the thickness that joining gives; rooms and 3D get the drawn one.
+    joined, walls = walls, redraw(walls[:straight], drawn, openings) + walls[straight:]
     rooms = find_rooms(walls, names, W_m, H_m, openings, all_segs)
     name_stair_rooms(rooms, all_segs)
-    scene = _scene(records, members, roles, symbol_kind, seg_m, arc_m, raw_walls, walls, rooms, texts)
+    scene = _scene(records, members, roles, symbol_kind, seg_m, arc_m, raw_walls, joined, rooms, texts)
     possible = []                          # too unlikely to put in the plan: offered as suggestions
     for o, e in zip(openings, confidence.evidence_for(openings, scene)):
-        o.update(confidence.reader_score(o["reader"]) if "reader" in o else
+        o.update(confidence.reader_score(o["reader"], o["type"]) if "reader" in o else
                  curves.score(o) if "curved" in o else confidence.score(e))
         if o["confidence_level"] == "low":
             possible.append(o)
@@ -272,6 +278,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         "openings_to_check": sum(1 for o in result["openings"] if o.get("confidence_level") == "medium"),
         "openings_suggested": len(result["possible_openings"]),
         "doors_from_line_reader": read_doors,
+        "windows_from_line_reader": read_windows,
         "wall_pairing": wall_info,
         "tidy": tidy_stats,
         "units": {"name": units_name or insp["units"]["name"], "metres_per_unit": mpu},
@@ -291,11 +298,12 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     return result
 
 
-def _read_doors(records, members, chosen_roles, seg_m, arc_m, walls, openings):
-    """Doors only the line reader sees, added where nothing was found. DREAMSPACE_CAD_READER=0 turns it off.
-    Layers the user set to "ignore" are not read, and a plan without walls gets no doors."""
+def _read_openings(records, members, chosen_roles, seg_m, arc_m, walls, openings):
+    """Doors and windows only the line reader sees, added where nothing was found, and how many of each.
+    DREAMSPACE_CAD_READER=0 turns it off. Layers the user set to "ignore" are not read, and a plan without
+    walls gets none."""
     if os.environ.get("DREAMSPACE_CAD_READER", "1") == "0" or not walls or not linereader.available():
-        return walls, openings, 0
+        return walls, openings, 0, 0
     rows, layers, arcs = [], [], {}
     for i in members:
         r = records[i]
@@ -312,17 +320,19 @@ def _read_doors(records, members, chosen_roles, seg_m, arc_m, walls, openings):
                     rows.append((*s, 0.0, 0.0))
                     layers.append(r.layer)
     if len(rows) > READER_MAX_LINES:
-        return walls, openings, 0
+        return walls, openings, 0, 0
     names = {n: k for k, n in enumerate(dict.fromkeys(layers))}
     role = {n: chosen_roles.get(n) or _name_role(n)[0] for n in names}     # as in training: by name only
     try:
         p = linereader.read(rows, [names[n] for n in layers], [role[n] for n in layers])
-        return add_doors(walls, openings,
-                         [(*rows[i][:4], float(p[i, 1]), float(p[i, 3])) for i in range(len(rows)) if i not in arcs],
-                         [(a, float(p[i, 3])) for i, a in arcs.items()])
+        straight = [i for i in range(len(rows)) if i not in arcs]
+        new_walls, new, doors = add_doors(walls, openings, [(*rows[i][:4], float(p[i, 1]), float(p[i, 3])) for i in straight],
+                                          [(a, float(p[i, 3])) for i, a in arcs.items()])
+        new_walls, new, windows = add_windows(new_walls, new, [(*rows[i][:4], float(p[i, 2])) for i in straight])
+        return new_walls, new, doors, windows
     except Exception:                     # an extra: the plan must still open without it
         log.exception("line reader failed, using the rules alone")
-        return walls, openings, 0
+        return walls, openings, 0, 0
 
 
 def _scene(records, members, roles, symbol_kind, seg_m, arc_m, raw_walls, walls, rooms, texts):

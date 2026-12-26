@@ -454,4 +454,5 @@ def build_walls(segs, arcs):
     if thin:
         walls = extend_to_junctions(walls + thin)
     return walls, {"mode": mode, "thin_partitions": len(thin), "pair_coverage": round(coverage, 2), "curved_pieces": len(curved),
-                   "thickness_modes_m": [round(m, 3) for m in modes]}
+                   "thickness_modes_m": [round(m, 3) for m in modes],
+                   "pieces": pieces if mode == "double_line" else []}

@@ -5,7 +5,8 @@ This is a small trained network instead: every line looks at the lines closest t
 of its layer. detect.py uses it only to add doors where the rules found nothing (readerdoors.py).
 
 Plain numpy, no torch. The weights are in linereader.npz, made by training/train_line_reader.py from
-FloorPlanCAD (CC BY-NC): retrain on owned drawings before selling the app.
+FloorPlanCAD (CC BY-NC): retrain on owned drawings before selling the app. Windows are read with a second set,
+linereader_windows.npz, trained on FloorPlanCAD and our own drawn plans: it sees more of them, but is no better at doors.
 """
 import os
 
@@ -18,7 +19,8 @@ BANDS = np.array([0, .03, .075, .13, .2, .3, .45, NEAR], np.float32)     # m, di
 CLASSES = ("other", "wall", "window", "door")
 ROLES = {"wall": 0, "door": 1, "window": 2, "ignore": 3}                 # what the layer's name says; else 4
 WEIGHTS = os.path.join(os.path.dirname(__file__), "linereader.npz")
-_net = None
+WINDOW_WEIGHTS = os.path.join(os.path.dirname(__file__), "linereader_windows.npz")
+_net = _window_net = None
 
 
 def _to_segment(px, py, ax, ay, ux, uy, L):
@@ -120,20 +122,36 @@ def available():
 
 
 def _weights():
-    global _net
+    """-> (the weights for walls and doors, those for windows)"""
+    global _net, _window_net
     if _net is None:
-        with np.load(WEIGHTS) as f:
-            _net = {k: f[k].astype(np.float32) for k in f.files}
-    return _net
+        _net = _load(WEIGHTS)
+    if _window_net is None:
+        _window_net = _load(WINDOW_WEIGHTS) if os.path.isfile(WINDOW_WEIGHTS) else _net
+    return _net, _window_net
+
+
+def _load(path):
+    with np.load(path) as f:
+        return {k: f[k].astype(np.float32) for k in f.files}
 
 
 def read(lines, layer_ids, roles, weights=None):
     """-> probability of each of CLASSES for every line. layer_ids: a number per line, the same for lines of one
-    layer; roles: per line, what its layer's name says ("wall", "door", "window", "ignore" or None)."""
+    layer; roles: per line, what its layer's name says ("wall", "door", "window", "ignore" or None).
+    The window column comes from the weights for windows, so a row need not add up to 1. weights: use only these."""
     if len(lines) < 4:
         return np.tile(np.array([1, 0, 0, 0], np.float32), (len(lines), 1))
-    w = weights or _weights()
     f = features(lines)
+    main, for_windows = (weights, weights) if weights else _weights()
+    out = _classify(main, f, layer_ids, roles)
+    if for_windows is not main:
+        out[:, 2] = _classify(for_windows, f, layer_ids, roles)[:, 2]
+    out[specks(lines)] = 1, 0, 0, 0
+    return out
+
+
+def _classify(w, f, layer_ids, roles):
     ids = np.unique(np.asarray(layer_ids), return_inverse=True)[1].reshape(-1)
     X, NB = np.concatenate([f["X"], one_hot_roles(roles)], 1), f["NB"]
     E = (np.concatenate([f["E"], (ids[NB] == ids[:, None])[..., None].astype(np.float32)], -1) - w["em"]) / w["es"]
@@ -147,6 +165,4 @@ def read(lines, layer_ids, roles, weights=None):
         h = h + _mlp(w, f"u.{k}", np.concatenate([h, z.max(1), z.mean(1), (g / count)[ids]], -1))
     out = h @ w["o.weight"].T + w["o.bias"]
     out = np.exp(out - out.max(1, keepdims=True))
-    out /= out.sum(1, keepdims=True)
-    out[specks(lines)] = 1, 0, 0, 0
-    return out
+    return out / out.sum(1, keepdims=True)

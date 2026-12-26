@@ -1,5 +1,6 @@
 """The line reader (linereader.py) and the doors made from it (readerdoors.py)."""
 import math
+import os
 
 import numpy as np
 import pytest
@@ -64,7 +65,10 @@ def test_reads_a_plain_door_in_a_wall():
     rows += [(*a[4:8], .9, .25), (3, .2, 3, 1.1, 0, 0), (3.04, .2, 3.04, 1.1, 0, 0), (3, 1.1, 3.04, 1.1, 0, 0)]
     layers += [1] * 4
     p = linereader.read(rows, layers, [["wall", "door"][k] for k in layers])
-    assert p.shape == (len(rows), 4) and np.allclose(p.sum(1), 1, atol=1e-4)
+    assert p.shape == (len(rows), 4)
+    for weights in linereader._weights():                        # each set by itself; together the windows are the second's
+        one = linereader.read(rows, layers, [["wall", "door"][k] for k in layers], weights)
+        assert np.allclose(one.sum(1), 1, atol=1e-4)
     assert p[8].argmax() == 3 and (p[[0, 1, 4, 5]].argmax(1) == 1).all()
 
 
@@ -190,3 +194,21 @@ def test_layers_the_user_ignores_are_not_read(toilets, tmp_path, monkeypatch):
     assert doors(toilets, tmp_path, {"FITTINGS": "ignore"})[0] == 0
     n, _, r = doors(toilets, tmp_path, {"WALL": "ignore"})
     assert n == 0 and r["walls"] == []
+
+
+@pytest.mark.skipif(not (linereader.available() and os.path.isfile(linereader.WINDOW_WEIGHTS)), reason="not trained yet")
+def test_windows_are_read_with_their_own_weights():
+    rows = [(0, 0, 4, 0, 0, 0), (0, .2, 4, .2, 0, 0), (1, .07, 2.5, .07, 0, 0), (1, .13, 2.5, .13, 0, 0), (1, 0, 1, .2, 0, 0)]
+    layers, roles = [0] * 5, [None] * 5
+    main, for_windows = linereader._weights()
+    both, a, b = (linereader.read(rows, layers, roles, w) for w in (None, main, for_windows))
+    assert (both[:, [0, 1, 3]] == a[:, [0, 1, 3]]).all() and (both[:, 2] == b[:, 2]).all()
+    assert (a[:, 2] != b[:, 2]).any()
+
+
+def test_one_set_of_weights_is_enough(monkeypatch, tmp_path):
+    monkeypatch.setattr(linereader, "WINDOW_WEIGHTS", str(tmp_path / "missing.npz"))
+    monkeypatch.setattr(linereader, "_net", {"a": 1})
+    monkeypatch.setattr(linereader, "_window_net", None)
+    main, for_windows = linereader._weights()
+    assert main is for_windows
