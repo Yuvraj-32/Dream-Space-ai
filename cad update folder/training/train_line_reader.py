@@ -2,13 +2,16 @@
 
     cd benchmark && python splits.py            which drawings may teach
     cd training && python line_reader_data.py   features of every tile
-    python train_line_reader.py [--minutes 30] [--out file.npz]
+    python train_line_reader.py [--minutes 30] [--out file.npz] [--data fpc,own]
+
+--data: fpc = FloorPlanCAD, own = our drawn plans (synthetic/plans_300), or both.
 
 A layer says a lot in one office's drawings and the opposite in the next (doors and windows on one layer,
 windows on the furniture layer, no useful names). So in most rounds layers are mixed or their names hidden:
 the network has to learn the shape of things as well. Without this it found 1 of 36 windows on our own plans.
 """
 import argparse
+import glob
 import json
 import os
 import time
@@ -21,6 +24,7 @@ import torch.nn.functional as fn
 from line_reader_data import DATA, OUT
 from cad.linereader import CLASSES, K, WEIGHTS
 
+WATCH = ("flat_2bhk", "office_small")      # designs of our drawn plans that never teach
 BIG = 2500                 # a tile with more lines is cropped, so that a few huge ones don't take all the time
 
 
@@ -133,13 +137,17 @@ def main():
     ap.add_argument("--minutes", type=float, default=30)
     ap.add_argument("--out", default=WEIGHTS)
     ap.add_argument("--threads", type=int, default=6)
+    ap.add_argument("--data", default="fpc")
     a = ap.parse_args()
     torch.manual_seed(0)
     torch.set_num_threads(a.threads)
     rng = np.random.default_rng(0)
     with open(os.path.join(OUT, "splits.json"), encoding="utf-8") as f:
         splits = json.load(f)
-    train, tune = load(splits["train"]), load(splits["tune"])
+    own = sorted(os.path.basename(f)[:-4] for f in glob.glob(os.path.join(DATA, "own_*.npz")))
+    seen = {"fpc": splits["train"], "own": [t for t in own if not t[4:-4] in WATCH]}
+    train = load([t for k in a.data.split(",") for t in seen[k]])
+    tune, watch = load(splits["tune"]), load([t for t in own if t[4:-4] in WATCH])
     X, _, E, _, _, _ = batch([d for d in train[::12] if len(d["y"]) <= BIG], rng)
     E = E.reshape(-1, 6)
     net = Net(X.mean(0), X.std(0) + .05, torch.cat([E.mean(0), torch.tensor([.5])]), torch.cat([E.std(0) + .05, torch.tensor([.5])]))
@@ -147,6 +155,8 @@ def main():
     weight = torch.tensor([1., 1., 2., 2.])
     start, total, step, epoch, done = time.time(), a.minutes * 60, 0, 0, 0.0
     print(len(train), "tiles teach,", len(tune), "to watch;", sum(p.numel() for p in net.parameters()), "weights", flush=True)
+    if a.data != "fpc":
+        print(sum(t in seen["own"] for t in own), "of them our own drawn plans,", len(watch), "of those to watch", flush=True)
     while done < 1:
         net.train()
         order = rng.permutation(len(train))
@@ -165,8 +175,8 @@ def main():
             opt.step()
             step += 1
         epoch += 1
-        print(epoch, f"{(time.time() - start) / 60:.1f} min", judge(net, tune), flush=True)
-    print("tune, layers mixed:", judge(net, tune, np.random.default_rng(1)))
+        print(epoch, f"{(time.time() - start) / 60:.1f} min", judge(net, tune), judge(net, watch) if watch else "", flush=True)
+    print("layers mixed:", judge(net, tune, np.random.default_rng(1)), judge(net, watch, np.random.default_rng(1)) if watch else "")
     np.savez_compressed(a.out, **{k: v.numpy().astype("f4" if k in ("mu", "sd", "em", "es") else "f2") for k, v in net.state_dict().items()})
     print("saved", a.out)
 
