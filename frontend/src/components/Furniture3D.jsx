@@ -31,7 +31,8 @@ const M = {
   oak: mat('#cbab86', 0.55, { map: 'oak', metres: 1.1 }),
   walnut: mat('#6c4c34', 0.5, { map: 'walnut', metres: 1 }),
   white: mat('#f1ede6', 0.55),
-  linen: cloth('#f4efe6'),               // bedding, lamp shades
+  linen: cloth('#f4efe6'),               // bedding
+  shade: cloth('#f4efe6'),               // lamp shades: they glow in the evening (Evening3D.jsx)
   beige: cloth('#d9cbb7'),               // upholstery
   taupe: cloth('#a08c78'),               // throws, cushions
   rug: cloth('#e6dccb', 1),
@@ -46,6 +47,8 @@ const M = {
   leaf: mat('#5f7f4f', 0.9),
   pot: mat('#b9876a', 0.8),
 }
+
+export const shadeMat = M.shade
 
 function Part({ g, m, at = [0, 0, 0], rot, scale, flat }) {
   return <mesh geometry={g} material={m} position={at} rotation={rot} scale={scale} castShadow={!flat} receiveShadow />
@@ -81,8 +84,8 @@ function Bedside({ models }) {
     <group>
       {t ? <Model model={t} scale={k} /> : <Box size={[0.44, 0.45, 0.36]} at={[0, 0.225, 0]} m={M.oak} />}
       <Part g={turned([[0, 0], [0.055, 0], [0.075, 0.04], [0.078, 0.09], [0.055, 0.15], [0.016, 0.185], [0.012, 0.24]])} at={[0, top, 0]} m={M.porcelain} />
-      <Part g={turned([[0.085, 0.36], [0.125, 0.2], [0.122, 0.2], [0.082, 0.358]])} at={[0, top, 0]} m={M.linen} />
-      <Part g={turned([[0.084, 0.355], [0, 0.355]])} at={[0, top, 0]} m={M.linen} />
+      <Part g={turned([[0.085, 0.36], [0.125, 0.2], [0.122, 0.2], [0.082, 0.358]])} at={[0, top, 0]} m={M.shade} />
+      <Part g={turned([[0.084, 0.355], [0, 0.355]])} at={[0, top, 0]} m={M.shade} />
     </group>
   )
 }

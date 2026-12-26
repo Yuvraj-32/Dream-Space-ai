@@ -13,6 +13,7 @@ const DAYLIGHT = 1.5                    // strength of light straight from the w
 const BOUNCE = 1.1                      // and of that light after it has spread through the room
 const OUTSIDE = 1.3                     // under the open sky
 const CORNER_M = 0.45                   // a wall this near takes away part of the soft light
+const NIGHT = { base: 0.1, outside: 0.12, bounce: 0.75 }    // the same with lamps instead of daylight
 
 /**
  * walls: [{x1, z1, x2, z2, thickness}] in world m; doors: [{x, z, width}] (light passes through);
@@ -22,8 +23,11 @@ const CORNER_M = 0.45                   // a wall this near takes away part of t
  * -> {data, nx, ny, nz, min: [x, z], size: [w, d], height, roof}: RGBA floats, x fastest, then z,
  *    then level; RGB = direction the window light comes from times its strength, A = soft light.
  *    roof: [[x1, z1, x2, z2]] everything not under the open sky, walls included.
+ * lamps: [{x, z, y, power, kind}] (evening.js) light the rooms instead of the windows.
  */
-export function buildLightVolume({ walls, doors = [], windows = [], height, spaceAt = () => null }) {
+export function buildLightVolume({ walls, doors = [], windows = [], height, spaceAt = () => null, lamps = null }) {
+  if (lamps) windows = []
+  const { base, outside, bounce } = lamps ? NIGHT : { base: BASE, outside: OUTSIDE, bounce: BOUNCE }
   const xs = walls.flatMap((w) => [w.x1, w.x2]), zs = walls.flatMap((w) => [w.z1, w.z2])
   const min = [Math.min(...xs) - 0.5, Math.min(...zs) - 0.5]
   const size = [Math.max(...xs) + 0.5 - min[0], Math.max(...zs) + 0.5 - min[1]]
@@ -100,6 +104,7 @@ export function buildLightVolume({ walls, doors = [], windows = [], height, spac
       }
     }))
   })
+  const bulbs = (lamps || []).map((l) => ({ ...l, y: l.y ?? height, i: (l.x - min[0]) / cell - 0.5, k: (l.z - min[1]) / cell - 0.5 }))
   const data = new Float32Array(nx * nz * LEVELS * 4)
   let light = new Float32Array(nx * nz)                            // mean over the levels, then spread
   for (let k = 0; k < nz; k++) {
@@ -113,6 +118,18 @@ export function buildLightVolume({ walls, doors = [], windows = [], height, spac
         for (let l = 0; l < LEVELS; l++) {
           const dy = p.y - (height * (l + 0.5)) / LEVELS, r2 = dx * dx + dy * dy + dz * dz, r = Math.sqrt(r2)
           const e = (p.area * (flat / r)) / (Math.PI * r2 + p.area)
+          const o = (l * nx * nz + c) * 4
+          data[o] += (dx / r) * e; data[o + 1] += (dy / r) * e; data[o + 2] += (dz / r) * e
+          light[c] += e / LEVELS
+        }
+      }
+      for (const b of bulbs) {
+        const dx = b.x - x, dz = b.z - z, flat2 = dx * dx + dz * dz
+        if (flat2 > 36 || blocked(i, k, b)) continue
+        for (let l = 0; l < LEVELS; l++) {
+          const dy = b.y - (height * (l + 0.5)) / LEVELS, r = Math.sqrt(flat2 + dy * dy)
+          const beam = b.kind === 'ceiling' ? Math.max(0, dy / r) : 1          // a ceiling light shines down, a shade all around
+          const e = (b.power * beam) / (Math.PI * r * r + 1.2)
           const o = (l * nx * nz + c) * 4
           data[o] += (dx / r) * e; data[o + 1] += (dy / r) * e; data[o + 2] += (dz / r) * e
           light[c] += e / LEVELS
@@ -140,7 +157,7 @@ export function buildLightVolume({ walls, doors = [], windows = [], height, spac
   for (let k = 0; k < nz; k++) {
     for (let i = 0; i < nx; i++) {
       const c = k * nx + i
-      if (space[c] === 2) { soft[c] = OUTSIDE; continue }
+      if (space[c] === 2) { soft[c] = outside; continue }
       if (closed[c]) continue
       let near = 0
       for (const [ax, az] of dirs) {
@@ -150,7 +167,7 @@ export function buildLightVolume({ walls, doors = [], windows = [], height, spac
           if (closed[qk * nx + qi]) { near += Math.exp((-s * cell) / CORNER_M) / 12; break }
         }
       }
-      soft[c] = (BASE + BOUNCE * light[c]) * (1 - 0.75 * near)
+      soft[c] = (base + bounce * light[c]) * (1 - 0.75 * near)
     }
   }
   // Inside a wall: as beside it, so that no light line shows where surfaces meet the wall.
@@ -158,7 +175,7 @@ export function buildLightVolume({ walls, doors = [], windows = [], height, spac
     for (let i = 1; i < nx - 1; i++) {
       const c = k * nx + i
       if (!closed[c] || space[c] === 2) continue
-      let least = BASE * 0.7
+      let least = base * 0.7
       for (const q of [c - 1, c + 1, c - nx, c + nx, c - nx - 1, c - nx + 1, c + nx - 1, c + nx + 1]) {
         if (!closed[q] && space[q] !== 2) least = Math.min(least, soft[q])
       }

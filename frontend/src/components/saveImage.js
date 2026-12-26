@@ -2,6 +2,7 @@
  * editing marks (grid, outlines), and hands it to the browser as a PNG download. */
 
 import { Vector2 } from 'three'
+import { makeLook } from './photoLook.js'
 
 const LONG_SIDE = 2560       // px; sharp on an A4 page and in a client presentation
 
@@ -18,7 +19,15 @@ export async function pictureOf({ gl, scene, camera }) {
   try {
     gl.setPixelRatio(1)
     gl.setSize(Math.round(width * k), Math.round(height * k), false)
-    gl.render(scene, camera)
+    const w = Math.round(width * k), h = Math.round(height * k)
+    try {
+      const look = makeLook(gl, scene, camera, w, h)                        // saved pictures always get the full look
+      try { look.render() } finally { look.dispose() }
+    } catch (err) {
+      console.warn('High quality picture failed, saving a plain one:', err)
+      gl.setRenderTarget(null)
+      gl.render(scene, camera)
+    }
     blob = new Promise((done) => gl.domElement.toBlob(done, 'image/png'))   // copied now, encoded later
   } finally {
     for (const o of marks) o.visible = true

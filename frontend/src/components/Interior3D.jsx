@@ -16,6 +16,8 @@ const light = {
   uRoomLightMin: { value: new THREE.Vector3() },
   uRoomLightSize: { value: new THREE.Vector3(1, 1, 1) },
   uRoomLightOn: { value: 0 },            // 0 = off, 1 = as seen indoors
+  uRoomLamps: { value: 0 },              // 1 = the volume holds lamps, not daylight
+  uWear: { value: 0.3 },                 // how much the gloss of tiled surfaces varies
 }
 
 THREE.MeshStandardMaterial.prototype.onBeforeCompile = function roomLight(shader) {
@@ -33,14 +35,27 @@ THREE.MeshStandardMaterial.prototype.onBeforeCompile = function roomLight(shader
       varying vec3 vRoomPos;
       uniform sampler3D uRoomLight;
       uniform vec3 uRoomLightMin, uRoomLightSize;
-      uniform float uRoomLightOn;
+      uniform float uRoomLightOn, uRoomLamps, uWear;
+      float wearHash( vec3 p ) { p = fract( p * 0.3183099 + 0.1 ); p *= 17.0; return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) ); }
+      float wearNoise( vec3 p ) {
+        vec3 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+        return mix( mix( mix( wearHash( i ), wearHash( i + vec3( 1, 0, 0 ) ), f.x ), mix( wearHash( i + vec3( 0, 1, 0 ) ), wearHash( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
+                    mix( mix( wearHash( i + vec3( 0, 0, 1 ) ), wearHash( i + vec3( 1, 0, 1 ) ), f.x ), mix( wearHash( i + vec3( 0, 1, 1 ) ), wearHash( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
+      }
       float roomLightAt( vec3 n ) {
         vec3 at = ( vRoomPos + n * 0.18 - uRoomLightMin ) / uRoomLightSize;   // just off the surface
         vec4 t = texture( uRoomLight, at.xzy );
         float up = max( vRoomPos.y, 0.0 ), down = max( uRoomLightSize.y - vRoomPos.y, 0.0 );
         float edge = ( 1.0 - abs( n.y ) ) * ( 0.22 * exp( - up / 0.15 ) + 0.16 * exp( - down / 0.2 ) );
-        return max( t.a + dot( t.rgb, n ), 0.12 ) * ( 1.0 - edge );
+        float straight = dot( t.rgb, n );
+        if ( straight < 0.0 ) straight *= 1.0 - 0.9 * uRoomLamps;             // the ceiling around a lamp is lit from the floor
+        return max( t.a + straight, 0.12 ) * ( 1.0 - edge );
       }`)
+    // Real floors are not evenly polished; it also hides that a picture repeats. Gloss only, never colour.
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      #ifdef USE_ROUGHNESSMAP
+        roughnessFactor = clamp( roughnessFactor * ( 1.0 + uWear * ( wearNoise( vRoomPos * 1.7 ) + 0.5 * wearNoise( vRoomPos * 6.1 ) - 0.75 ) ), 0.03, 1.0 );
+      #endif`)
     .replace('#include <lights_fragment_end>', `
       if ( uRoomLightOn > 0.0 ) {
         vec3 roomNormal = inverseTransformDirection( normal, viewMatrix );
@@ -57,7 +72,7 @@ THREE.MeshStandardMaterial.prototype.onBeforeCompile = function roomLight(shader
 }
 
 /** Puts a finished light volume (buildLightVolume) on the surfaces. `on`: 0 = off .. 1 = full. */
-export function RoomLight({ volume, height, on }) {
+export function RoomLight({ volume, height, on, lamps = false }) {
   const tex = useMemo(() => {
     const t = new THREE.Data3DTexture(Uint16Array.from(volume.data, THREE.DataUtils.toHalfFloat), volume.nx, volume.nz, volume.ny)
     t.type = THREE.HalfFloatType
@@ -68,10 +83,11 @@ export function RoomLight({ volume, height, on }) {
 
   useLayoutEffect(() => {
     light.uRoomLight.value = tex
+    light.uRoomLamps.value = lamps ? 1 : 0
     light.uRoomLightMin.value.set(volume.min[0], 0, volume.min[1])
     light.uRoomLightSize.value.set(volume.size[0], height, volume.size[1])
     return () => { light.uRoomLight.value = emptyVolume; tex.dispose() }
-  }, [tex, volume, height])
+  }, [tex, volume, height, lamps])
   // Not a layout effect: RendererSetup must have made the studio reflections first, without this.
   useEffect(() => {
     light.uRoomLightOn.value = on
@@ -125,14 +141,24 @@ export function Ceilings({ rooms, roof, height }) {
 
 /* ─── What you see through the windows: soft sky and plain ground ────────── */
 const skyMat = new THREE.ShaderMaterial({
+  uniforms: { night: { value: 0 }, tonesLater: { value: 0 } },     // tonesLater: the exposure, set by photoLook.js
   side: THREE.BackSide, depthWrite: false, fog: false,
   vertexShader: 'varying float h; void main() { h = normalize( position ).y; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
-  fragmentShader: `varying float h; void main() {
+  fragmentShader: `varying float h; uniform float night, tonesLater; void main() {
     vec3 sky = mix( vec3( 0.93, 0.95, 0.96 ), vec3( 0.62, 0.77, 0.92 ), smoothstep( 0.0, 0.55, h ) );
     gl_FragColor = vec4( mix( vec3( 0.80, 0.81, 0.77 ), sky, smoothstep( - 0.02, 0.01, h ) ), 1.0 );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( vec3( 0.035, 0.04, 0.05 ), mix( vec3( 0.16, 0.19, 0.27 ), vec3( 0.05, 0.075, 0.14 ), smoothstep( 0.0, 0.5, h ) ), smoothstep( - 0.02, 0.01, h ) ), night );
+    if ( tonesLater > 0.0 ) {                                      // as lightFor() there
+      vec3 c = pow( gl_FragColor.rgb, vec3( 2.2 ) );
+      float top = max( c.r, max( c.g, c.b ) );
+      if ( top >= 0.76 ) { float peak = 0.0576 / ( 1.0 - top ) + 0.52, pale = 1.0 - 1.0 / ( 0.15 * ( peak - top ) + 1.0 ); c = ( c - pale * top ) / ( 1.0 - pale ) * peak / top; }
+      float low = min( c.r, min( c.g, c.b ) );
+      gl_FragColor.rgb = ( c + ( low < 0.04 ? sqrt( low / 6.25 ) - low : 0.04 ) ) / tonesLater;
+    }
   }`,
 })
-export function Outside({ span }) {
+export function Outside({ span, evening }) {
+  useLayoutEffect(() => { skyMat.uniforms.night.value = evening ? 1 : 0 }, [evening])
   return (
     <mesh material={skyMat} renderOrder={-1} raycast={() => null}>
       <sphereGeometry args={[span * 3 + 20, 32, 16]} />

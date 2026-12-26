@@ -25,6 +25,9 @@ import { planViews, firstRoom } from './roomViews'
 import { roomLabels } from './roomNames'
 import { pictureOf, imageName, download } from './saveImage'
 import { buildLightVolume } from './lightVolume'
+import { planLamps } from './evening'
+import { Lamps } from './Evening3D'
+import HighQuality from './HighQuality'
 import CurvedWalls from './CurvedWalls3D'
 import { findCurves, bendRooms } from './curvedWalls'
 import { RoomLight, Boxes, Ceilings, Outside, StillShadows, Merged } from './Interior3D'
@@ -52,6 +55,7 @@ function distToSegment(px, pz, ax, az, bx, bz) {
 }
 
 const SCENE_BG = '#f4f1ec'      // the studio background (matches the app's warm UI)
+const NIGHT_BG = '#1b2029'      // the same in the evening
 
 /* ─── Slowly spinning placeholder box ───────────────────────── */
 function PlaceholderBuilding() {
@@ -162,7 +166,7 @@ function GroundGlow() {
 
 const joineryMat = new THREE.MeshStandardMaterial({ color: '#f7f6f3', roughness: 0.55 })     // skirting, window frames
 const casingMat = new THREE.MeshStandardMaterial({ color: '#3a2512', roughness: 0.6 })
-const glassMat = new THREE.MeshStandardMaterial({ color: '#d3e6ea', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false })
+const glassMat = new THREE.MeshStandardMaterial({ name: 'window glass', color: '#d3e6ea', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false })
 
 /* ─── Extruded Walls rendering with door/window gaps ──────── */
 function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, selectedSurface, surfaceCustomizations, showDoors, doorOpenPct, openingSides, curves }) {
@@ -959,6 +963,8 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
   const [showDoors, setShowDoors] = useState(true)       // toggle door leaf visibility
   const [doorOpenPct, setDoorOpenPct] = useState(0)       // 0 = closed, 100 = fully open
   const [showFurniture, setShowFurniture] = useState(true) // auto-placed static furniture
+  const [evening, setEvening] = useState(false)            // lamps on, dark outside
+  const [highQuality, setHighQuality] = useState(false)    // photo look in the live view (slow on a basic laptop)
 
   // Extent of the BUILDING in image pixels — the walls, not the whole image.
   // A plan usually sits inside a margin of whitespace, title block and
@@ -1078,6 +1084,11 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
     [confirmedLayout, layoutRooms, cx, cy, scale, curves]
   )
   const daylight = useMemo(() => (interior?.light.walls.length ? buildLightVolume(interior.light) : null), [interior])
+  const lamps = useMemo(
+    () => (interior ? planLamps(interior.rooms, shownFurniture, cx * scale, cy * scale) : []),
+    [interior, shownFurniture, cx, cy, scale]
+  )
+  const lamplight = useMemo(() => (evening && interior?.light.walls.length ? buildLightVolume({ ...interior.light, lamps }) : null), [evening, interior, lamps])
   const frames = useMemo(() => (interior ? frameBoxes(interior.doorsAndWindows, wallHeight) : null), [interior, wallHeight])
   // Best place to stand in each room (roomViews.js): walk mode starts there, the tour stops there.
   const views = useMemo(
@@ -1094,6 +1105,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
     const v = views.get(walkTo?.id ?? firstRoom(layoutRooms, views)?.id)?.[0]
     return v ? { x: v.x - cx * scale, z: v.z - cy * scale, yaw: v.yaw, down: v.down } : null
   }, [views, walkTo, layoutRooms, cx, cy, scale])
+  const night = evening && !!lamplight
   const joinery = useMemo(() => (interior ? [...interior.skirting, ...frames.windows] : []), [interior, frames])
   const inside = isWalkthrough || isCinematic      // eye level: ceilings on, sun through the windows
   const cinematicTour = useMemo(
@@ -1208,6 +1220,15 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
 
           {isWalkthrough && roomPicker}
 
+          <div className="segmented" role="group" aria-label="Lighting">
+            <button className={!evening ? 'active' : ''} aria-pressed={!evening} onClick={() => setEvening(false)}>Day</button>
+            <button className={evening ? 'active' : ''} aria-pressed={evening} onClick={() => setEvening(true)}>Evening</button>
+          </div>
+          <label className="check-field" title="Soft shade in corners and a glow around lamps. Saved images always have it.">
+            <input type="checkbox" checked={highQuality} onChange={(e) => setHighQuality(e.target.checked)} />
+            High quality (slower)
+          </label>
+
           {/* Live wall-height slider */}
           <div className="slider-field">
             <div className="slider-field-head">
@@ -1313,6 +1334,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
             </button>
           )}
           {isWalkthrough && roomPicker}
+          <button className={`hud-btn ${evening ? 'active' : ''}`} aria-pressed={evening} onClick={() => setEvening(!evening)}>Evening</button>
           <button className="hud-btn" onClick={saveImage} disabled={saving === 'busy'}>
             <Icon name="camera" size={15} /> {saveLabel}
           </button>
@@ -1364,6 +1386,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
         style={{ background: 'transparent' }}
       >
         <RendererSetup />
+        {highQuality && confirmedLayout && <HighQuality />}
         <ShareScene to={scene3d} />
         {detection?.stats?.engine === 'cad_vector' && <CameraFit longM={buildingLongM} />}
 
@@ -1373,13 +1396,14 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
               sun:  one near-white (~5800 K) sun whose shadow box covers the whole building
             The placeholder scene (before a layout is confirmed) keeps the dark look. */}
         <hemisphereLight
-          args={inside ? ['#fdfbf8', '#efeae2', 2.6] : ['#eef2f8', '#dcd9d4', 1.3]}
+          args={night ? ['#ffecd8', '#f5e0c8', 2.4] : inside ? ['#fdfbf8', '#efeae2', 2.6] : ['#eef2f8', '#dcd9d4', 1.3]}
         />
         <directionalLight
           castShadow
           position={inside && interior ? interior.sun.map((v) => v * (span * 1.5 + 8)) : [span * 0.55, span * 1.1 + 6, span * 0.4]}
-          intensity={inside ? 2.6 : 1.7}
-          color="#fff9f2"
+          intensity={night ? 0.06 : inside ? 2.6 : 1.7}          // in the evening: a little moonlight
+          color={night ? '#b9cbff' : '#fff9f2'}
+          shadow-radius={inside ? 2.5 : 1}                        // the soft edge of light through a window
           shadow-mapSize={[2048, 2048]}
           shadow-bias={inside ? -0.0002 : -0.0004}
           shadow-normalBias={0.02}
@@ -1390,12 +1414,12 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
           shadow-camera-near={inside ? span * 0.5 : 0.5}      // a tight range keeps shadows exact indoors
           shadow-camera-far={inside ? span * 2.5 + 16 : span * 4 + 30}
         />
-        <pointLight position={[-6, 4, -6]} intensity={0.35} color="#fff1e6" />
-        <pointLight position={[6, 3, 6]} intensity={0.25} color="#ffffff" />
+        <pointLight position={[-6, 4, -6]} intensity={night ? 0 : 0.35} color="#fff1e6" />
+        <pointLight position={[6, 3, 6]} intensity={night ? 0 : 0.25} color="#ffffff" />
 
         {/* Studio background; fog fades to the same colour so far edges don't go dark. */}
-        {confirmedLayout && <color attach="background" args={[inside ? '#e6ecf2' : SCENE_BG]} />}
-        <fog attach="fog" args={[SCENE_BG, span * 1.2 + 6, span * 4 + 20]} />
+        {confirmedLayout && <color attach="background" args={[night ? NIGHT_BG : inside ? '#e6ecf2' : SCENE_BG]} />}
+        <fog attach="fog" args={[night ? NIGHT_BG : SCENE_BG, span * 1.2 + 6, span * 4 + 20]} />
 
         {/* Soft contact shadows where walls and doors meet the floor */}
         <StillShadows />
@@ -1446,9 +1470,10 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
             )}
             <Boxes boxes={joinery} material={joineryMat} castShadow />
             <Boxes boxes={frames.doors} material={casingMat} />
-            {daylight && <RoomLight volume={daylight} height={wallHeight} on={inside ? 1 : 0.6} />}
+            {daylight && <RoomLight volume={lamplight || daylight} height={wallHeight} on={inside || night ? 1 : 0.6} lamps={night} />}
+            <Lamps lamps={lamps} height={wallHeight} evening={night} show={inside} />
             {inside && daylight && <Ceilings rooms={interior.rooms} roof={daylight.roof} height={wallHeight} />}
-            {inside && <Outside span={span} />}
+            {inside && <Outside span={span} evening={night} />}
 
             <Floor3D
               width={floor_w}
