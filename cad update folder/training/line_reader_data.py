@@ -1,6 +1,6 @@
 """Turns FloorPlanCAD tiles into training data for the line reader: python line_reader_data.py [set ...]
 Sets come from benchmark/splits.py. Writes benchmark/.cache/line_reader/<tile>.npz.
-The set "own" is our own drawn plans, synthetic/plans_300 (own_<plan>.npz)."""
+The set "own" is our own drawn plans, synthetic/plans_1000 (own_<plan>.npz)."""
 import glob
 import json
 import math
@@ -19,7 +19,7 @@ from cad.layers import _name_role                                         # noqa
 from cad.linereader import features                                       # noqa: E402
 
 DATA = os.path.join(CACHE, "line_reader")
-OWN = os.path.join(HERE, "synthetic", "plans_300")
+OWN = os.path.join(HERE, "synthetic", "plans_1000")
 
 
 def truth(sem):

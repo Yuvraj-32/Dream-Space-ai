@@ -2,6 +2,7 @@
 
     python build.py                      the twelve plans as designed
     python build.py --variants 25        25 of each: rooms resized, other offices' drawing habits
+    python build.py --total 1000 --out plans_1000    add new variants until the folder holds 1000; plans already there are not touched
     python build.py --out some/folder
 
 For every plan:  <name>.dxf          the drawing
@@ -451,29 +452,44 @@ def job(args):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--variants", type=int, default=0, help="this many of each design, instead of the twelve as designed")
+    ap.add_argument("--total", type=int, default=0, help="add new variants, evenly over the designs, until the folder holds this many plans")
     ap.add_argument("--out", default=os.path.join(HERE, "plans"))
     ap.add_argument("--no-pictures", action="store_true")
     ap.add_argument("--windows", choices=["varied", "plain"], default="varied", help="how variants draw windows (windows.py); plain: lines only")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    if a.total:
+        there = [f[:-4] for f in os.listdir(a.out) if f.endswith(".dxf")]
+        seed = max((int(n[-3:]) for n in there if re.search(r"_\d{3}$", n)), default=0)
+        missing = a.total - len(there)
+        while missing > 0:                                       # again for the ones left out
+            wanted = [(i, seed + 1 + n // len(PLANS)) for n, i in zip(range(missing), itertools.cycle(range(len(PLANS))))]
+            seed = wanted[-1][1]
+            missing -= draw(wanted, a)
+        return
+    draw([(i, seed) for i in range(len(PLANS)) for seed in (range(1, a.variants + 1) if a.variants else [0])], a)
+
+
+def draw(wanted, a):
+    """Draws these (design number, seed) plans. -> how many were drawn"""
     jobs = []
-    for i, plan in enumerate(PLANS):
-        for seed in (range(1, a.variants + 1) if a.variants else [0]):
-            style = STYLES[(i + seed * 5) % len(STYLES)]
-            if seed:                                             # other habits combined: more offices than the twelve
-                r = random.Random(f"{plan['slug']}{seed}")
-                style = {**style, "turn": r.randrange(4), "mirror": r.random() < .5, "door": r.choice(["panel", "leaf", "half"]),
-                         "window": r.choice([3, 4]), "sill": r.random() < .4}
-                if a.windows == "varied":
-                    style["windows"] = windows.habits(r)
-            name = f"{plan['slug']}_{seed:03d}" if seed else plan["slug"]
-            jobs.append((plan, style, seed, a.out, name, not a.no_pictures))
+    for i, seed in wanted:
+        plan, style = PLANS[i], STYLES[(i + seed * 5) % len(STYLES)]
+        if seed:                                                 # other habits combined: more offices than the twelve
+            r = random.Random(f"{plan['slug']}{seed}")
+            style = {**style, "turn": r.randrange(4), "mirror": r.random() < .5, "door": r.choice(["panel", "leaf", "half"]),
+                     "window": r.choice([3, 4]), "sill": r.random() < .4}
+            if a.windows == "varied":
+                style["windows"] = windows.habits(r)
+        name = f"{plan['slug']}_{seed:03d}" if seed else plan["slug"]
+        jobs.append((plan, style, seed, a.out, name, not a.no_pictures))
     with ProcessPoolExecutor(max(2, (os.cpu_count() or 4) * 2 // 3)) as pool:
         results = list(pool.map(job, jobs))
     left_out = [(j[4], f) for j, f in zip(jobs, results) if f]
     for name, faults in left_out:
         print(f"{name}: left out - {'; '.join(faults)}")
-    print(f"{len(jobs) - len(left_out)} plans in {a.out}, {len(left_out)} left out for design faults")
+    print(f"{len(jobs) - len(left_out)} plans in {a.out}, {len(left_out)} left out for design faults", flush=True)
+    return len(jobs) - len(left_out)
 
 
 if __name__ == "__main__":

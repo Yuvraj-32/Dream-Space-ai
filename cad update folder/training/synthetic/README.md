@@ -6,7 +6,7 @@ building or from a non-commercial dataset.
 ```bash
 cd "cad update folder/training/synthetic"
 ..\..\..\backend\venv\Scripts\python build.py                  # the 12 plans, into plans/
-..\..\..\backend\venv\Scripts\python build.py --variants 25 --out plans_300    # 300 varied ones (3 min, 380 MB, git-ignored)
+..\..\..\backend\venv\Scripts\python build.py --total 1000 --out plans_1000    # adds varied ones until it holds 1000; those already there stay (6 min for 700, 1.3 GB, git-ignored)
 ..\..\..\backend\venv\Scripts\python check.py [folder]         # reads them with DreamSpace and scores it
 ```
 

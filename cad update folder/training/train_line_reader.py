@@ -4,7 +4,7 @@
     cd training && python line_reader_data.py   features of every tile
     python train_line_reader.py [--minutes 30] [--out file.npz] [--data fpc,own]
 
---data: fpc = FloorPlanCAD, own = our drawn plans (synthetic/plans_300), or both.
+--data: fpc = FloorPlanCAD, own = our drawn plans (synthetic/plans_1000), or both.
 
 A layer says a lot in one office's drawings and the opposite in the next (doors and windows on one layer,
 windows on the furniture layer, no useful names). So in most rounds layers are mixed or their names hidden:
