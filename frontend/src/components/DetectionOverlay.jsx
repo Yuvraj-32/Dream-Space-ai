@@ -25,7 +25,8 @@ export default function DetectionOverlay({ imageUrl, detection }) {
         preserveAspectRatio="xMidYMid meet"
       >
         <defs>
-          <filter id="wall-glow" x="-20%" y="-20%" width="140%" height="140%">
+          {/* Sized to the plan, not the wall: a level or upright line has no height or width, which would hide it */}
+          <filter id="wall-glow" filterUnits="userSpaceOnUse" x="0" y="0" width={image_size.width} height={image_size.height}>
             <feGaussianBlur stdDeviation="3" result="blur" />
             <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
           </filter>
@@ -51,18 +52,18 @@ export default function DetectionOverlay({ imageUrl, detection }) {
         })}
 
         {/* Walls — glowing accent lines */}
-        {walls.map(wall => (
-          <line
-            key={wall.id}
-            x1={wall.x1} y1={wall.y1}
-            x2={wall.x2} y2={wall.y2}
-            stroke="#b8553a"
-            strokeWidth="3"
-            strokeLinecap="round"
-            filter="url(#wall-glow)"
-            opacity="0.9"
-          />
-        ))}
+        <g filter="url(#wall-glow)" opacity="0.9">
+          {walls.map(wall => (
+            <line
+              key={wall.id}
+              x1={wall.x1} y1={wall.y1}
+              x2={wall.x2} y2={wall.y2}
+              stroke="#b8553a"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+          ))}
+        </g>
 
         {/* Wall endpoint dots */}
         {walls.map(wall => (

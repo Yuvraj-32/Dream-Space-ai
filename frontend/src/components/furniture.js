@@ -434,6 +434,12 @@ export function furnitureFocusPx(items, scale) {
   return items.filter((it) => HERO[it.kind]).map((it) => ({ x: it.x / scale, y: it.z / scale, weight: HERO[it.kind] }))
 }
 
+/** Footprints for the tour to walk around: past low pieces a person squeezes by, tall ones get more room. */
+export function tourObstaclesPx(items, scale) {
+  const tall = (it) => it.h >= 1.3
+  return [...furnitureObstaclesPx(items.filter(tall), scale, 0.15), ...furnitureObstaclesPx(items.filter((it) => !tall(it)), scale, 0.03)]
+}
+
 /**
  * Footprints as polygons in image pixels, grown by `padM` metres — for the
  * guided tour's walkable grid. Decor (rugs) is left out: you walk over it.

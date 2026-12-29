@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 from cad.converter import CAD_EXTS, MAX_CAD_BYTES, CadError  # noqa: E402
 from cad.detect import detect_file as detect_cad_file  # noqa: E402
 from cad.routes import create_cad_router  # noqa: E402
+from claude_check import create_claude_router  # noqa: E402
 
 app = FastAPI(title="DreamSpace AI Backend", version="0.3.0")
 
@@ -21,13 +22,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-UPLOAD_DIR = "uploads"
+# Absolute: loading the CubiCasa model briefly changes the process's working folder, and
+# that happens in the background at startup, while uploads may already be arriving.
+UPLOAD_DIR = os.path.abspath("uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 CAD_CACHE_DIR = os.path.join(UPLOAD_DIR, "cad_cache")
 
 ALLOWED_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".webp"}
 
 app.include_router(create_cad_router(UPLOAD_DIR, CAD_CACHE_DIR))
+app.include_router(create_claude_router(UPLOAD_DIR, CAD_CACHE_DIR))   # optional, off by default
 
 
 # ── Model warm-up ────────────────────────────────────────────────────────────

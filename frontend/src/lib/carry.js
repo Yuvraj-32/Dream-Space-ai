@@ -2,6 +2,8 @@
  * Reading a plan again gives new walls and rooms, and their ids may mean something else than before.
  * These helpers move the designer's finishes to the walls and rooms that are in the same place (all in image px).
  */
+import { doubtOf, unsettledOf } from '../components/openingDoubts.js'
+
 const points = (r) => { const p = typeof r.polygon === 'string' ? JSON.parse(r.polygon) : r.polygon; return Array.isArray(p) && p.length > 2 ? p : null }
 function inside([x, y], poly) {
   let hit = false
@@ -48,9 +50,13 @@ export function carryFinishes(surfaces = {}, from, to, width = 1000) {
 
 /** The layout a freshly read plan starts with, as the editor would report it. */
 export function firstLayout(found) {
+  const own = ({ wall_id, ...o }) => ({ ...o, wallId: wall_id })
+  const all = [...(found.openings || []), ...(found.possible_openings || []).map((o) => ({ ...o, possible: true }))]
+  const unsettled = unsettledOf(all.map((o) => ({ ...own(o), doubt: doubtOf(o), possible: !!o.possible })))
   return {
-    walls: (found.walls || []).map(({ id, x1, y1, x2, y2, wall_type, thickness }) => ({ id, x1, y1, x2, y2, wall_type, ...(thickness ? { thickness } : {}) })),
-    openings: (found.openings || []).map(({ wall_id, ...o }) => ({ ...o, wallId: wall_id })),
+    walls: (found.walls || []).map(({ id, x1, y1, x2, y2, wall_type, thickness, curve }) => ({ id, x1, y1, x2, y2, wall_type, ...(thickness ? { thickness } : {}), ...(curve != null ? { curve } : {}) })),
+    openings: (found.openings || []).map(own),
+    ...(unsettled.length ? { unsettled } : {}),
     confirmed: false,
   }
 }

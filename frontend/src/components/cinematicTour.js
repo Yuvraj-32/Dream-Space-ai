@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { roomName, roomDims, titleCase } from './roomNames.js'
 
 /* ─── Guided (cinematic) tour planner ───────────────────────────────────────
  * Plans a camera route through the confirmed layout the way a person would
@@ -10,8 +11,9 @@ import * as THREE from 'three'
  *     the walls (inflated by a body-width clearance) with a narrow passage cut
  *     through the middle of each door, so the camera never passes through a
  *     wall and stays clear of door frames,
- *   - stops at each room's most open spot (furthest from any wall) and turns
- *     towards the room's best view (longest open sight line, windows),
+ *   - stops where the room looks best and turns to that view (options.views, from
+ *     roomViews.js); without one, at the most open spot, facing the longest open
+ *     sight line or windows,
  *   - walks back to the entrance and drifts out,
  *   - walks around furniture when options.obstacles (footprints in pixels) is given,
  *     and ends each look-around on the room's main piece (options.focus).
@@ -19,7 +21,8 @@ import * as THREE from 'three'
  * Frames (consumed by CinematicController):
  *   { kind: 'travel', p0, p1, dur, lookAt }   straight glide (drone in/out)
  *   { kind: 'path',   points, dur }           constant-speed walk along a route
- *   { kind: 'reveal', pos, dur, name, dims, yaw }  look-around ending on the best view
+ *   { kind: 'reveal', pos, dur, name, dims, yaw, down }  turn to the best view and rest on it
+ * A path that ends at a reveal carries the same yaw as endYaw, so the camera turns while arriving.
  *
  * Works in image pixels (same space as walls/openings/rooms); `scale` converts
  * pixels to metres and (cx, cy) is the image point placed at the world origin.
@@ -33,8 +36,12 @@ const MIN_ROOM_SQFT = 35        // smaller spaces (closets, ducts) are not visit
 const MIN_UNNAMED_SQFT = 50     // unnamed spaces must be at least this big (caption shows size only)
 const DOOR_CENTRE = 0.35        // walk within this share of the door's half-width of its centre
 const SKIP_TYPES = new Set(['wardrobe', 'closet', 'shaft', 'duct', 'void'])
+const SMALL_STORE_SQFT = 60     // closets and store rooms below this are not worth a visit
 const SPEED = 1.1               // walking speed, m/s
-const REVEAL_DUR = 6.5          // seconds for a full look-around
+const REVEAL_DUR = 6.5          // seconds to look at a room …
+const REVEAL_SMALL_DUR = 4.5    // … and at a small one (under SMALL_ROOM_SQFT)
+const SMALL_ROOM_SQFT = 80
+const AS_GOOD = 0.15            // a view this close to the best one will do if it is nearer the door
 
 // ── small helpers ──────────────────────────────────────────────────────────
 const parsePoly = (r) => {
@@ -57,14 +64,6 @@ function distToSegment(px, py, x1, y1, x2, y2) {
   const L = dx * dx + dy * dy
   const t = L ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / L)) : 0
   return Math.hypot(px - x1 - t * dx, py - y1 - t * dy)
-}
-
-// Readable room name: the label printed on the plan if there is one
-// ("MASTER BEDROOM 12'-8" x 12'-0"" -> "MASTER BEDROOM"), else the detected type.
-function roomName(r) {
-  const printed = (r.label || '').split(/\d/)[0].replace(/[\s\-:,(#]+$/, '').trim()
-  if (printed.length >= 3) return printed.toUpperCase()
-  return r.type && r.type !== 'undefined' ? r.type.replace(/_/g, ' ').toUpperCase() : null
 }
 
 // Tiny binary min-heap for Dijkstra.
@@ -358,7 +357,7 @@ function planTourOnce(detection, confirmedLayout, cx, cy, scale, options = {}) {
     if (!pg || SKIP_TYPES.has(type)) { skipped.push({ id: r.id, reason: 'closet or no outline' }); continue }
     const sqft = r.area_sqft ?? (r.area ? r.area * scale * scale * 10.7639 : 0)
     const name = roomName(r)
-    if (sqft < (name ? MIN_ROOM_SQFT : MIN_UNNAMED_SQFT)) { skipped.push({ id: r.id, reason: 'too small' }); continue }
+    if (sqft < (type === 'storage' ? SMALL_STORE_SQFT : name ? MIN_ROOM_SQFT : MIN_UNNAMED_SQFT)) { skipped.push({ id: r.id, reason: 'too small' }); continue }
     let best = -1, bestOpen = 0
     for (let c = 0; c < grid.blocked.length; c++) {
       if (grid.blocked[c] || open[c] <= bestOpen) continue
@@ -382,6 +381,18 @@ function planTourOnce(detection, confirmedLayout, cx, cy, scale, options = {}) {
   const startCell = nearestFree(grid, entrance.x - ox * 0.3 * pxPerM, entrance.y - oy * 0.3 * pxPerM)
   if (startCell < 0) return empty
 
+  // Stop where the room looks best, if a walk from the entrance gets there: of the views
+  // about as good as the best one, the nearest.
+  const reach = options.views ? dijkstra(grid, startCell).dist : null
+  for (const s of stops) {
+    const views = (options.views?.get(s.id) || [])
+      .map((v) => ({ ...v, cell: grid.cellOf(v.x / scale, v.z / scale) }))
+      .filter((v) => v.cell >= 0 && !grid.blocked[v.cell] && reach[v.cell] < Infinity && pointInPoly(...cellPx(v.cell), s.pg))
+    const best = views.filter((v) => v.score > views[0].score - AS_GOOD)
+      .sort((a, b) => reach[a.cell] - reach[b.cell])[0]
+    if (best) { s.cell = best.cell; s.yaw = best.yaw; s.down = best.down }
+  }
+
   // Visit order: nearest by walking distance, starting from the entrance.
   const frames = []
   const route = []
@@ -392,13 +403,13 @@ function planTourOnce(detection, confirmedLayout, cx, cy, scale, options = {}) {
   frames.push({ kind: 'travel', p0: drone, p1: outside, dur: 3.2, lookAt: curPos.clone() })
   frames.push({ kind: 'travel', p0: outside, p1: curPos.clone(), dur: 1.6, lookAt: curPos.clone() })
 
-  const walkTo = (parent, target) => {
+  const walkTo = (parent, target, endYaw) => {
     const cells = routeTo(grid, parent, target)
     const pts = cells.map((c) => toWorld(...cellPx(c)))
     route.push(cells.map((c) => { const [x, y] = cellPx(c); return { x, y } }))
     let len = 0
     for (let k = 1; k < pts.length; k++) len += pts[k].distanceTo(pts[k - 1])
-    if (len > 0.05) frames.push({ kind: 'path', points: pts, dur: Math.max(1.5, len / SPEED) })
+    if (len > 0.05) frames.push({ kind: 'path', points: pts, dur: Math.max(1.5, len / SPEED), endYaw })
     return pts[pts.length - 1]
   }
 
@@ -413,9 +424,12 @@ function planTourOnce(detection, confirmedLayout, cx, cy, scale, options = {}) {
       break
     }
     const s = todo.splice(k, 1)[0]
-    curPos = walkTo(parent, s.cell)
-    const v = bestView(sight, s, windowsOf(s), pxPerM, options.focus || [])
-    frames.push({ kind: 'reveal', pos: curPos.clone(), dur: REVEAL_DUR, name: s.name, dims: s.dims, yaw: Math.atan2(v.x, v.y) })
+    if (s.yaw === undefined) {
+      const v = bestView(sight, s, windowsOf(s), pxPerM, options.focus || [])
+      s.yaw = Math.atan2(v.x, v.y)
+    }
+    curPos = walkTo(parent, s.cell, s.yaw)
+    frames.push({ kind: 'reveal', pos: curPos.clone(), dur: s.sqft < SMALL_ROOM_SQFT ? REVEAL_SMALL_DUR : REVEAL_DUR, name: s.name, dims: s.dims, yaw: s.yaw, down: s.down })
     visited.push(s)
     cur = s.cell
   }
@@ -436,21 +450,6 @@ function nearOutline(p, pg, tol) {
     const a = pg[i], b = pg[(i + 1) % pg.length]
     return distToSegment(p.x, p.y, a[0], a[1], b[0], b[1]) < tol
   })
-}
-
-// Size caption: the printed size, unless it clearly belongs to a different
-// space (e.g. an open-plan room carrying the dining area's label) — then the
-// measured size.
-function roomDims(r, sqft) {
-  const measured = r.computed_dim_ft ? `${r.computed_dim_ft[0]} × ${r.computed_dim_ft[1]} ft` : ''
-  if (!r.label_dim || !/\d/.test(r.label_dim)) return measured
-  const printed = r.label_dim.replace(/^[^\d]*/, '')
-  const lf = r.label_dim_ft
-  if (Array.isArray(lf) && lf[0] > 0 && lf[1] > 0 && sqft > 0) {
-    const ratio = (lf[0] * lf[1]) / sqft
-    if (ratio < 0.65 || ratio > 1.5) return measured || printed
-  }
-  return printed
 }
 
 // Exterior doors: a straight line from one side of the door reaches past the
@@ -525,8 +524,6 @@ function roomAtDoor(d, stops, pxPerM) {
   }
   return best
 }
-
-const titleCase = (t) => t.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
 
 // Best direction to face from a room's stop: the longest open sight lines
 // (averaged over a 30° window) with a bonus towards the room's windows.

@@ -1,0 +1,14 @@
+# Optional "Check with Claude" button (backend/claude_check.py). Not needed for anything else.
+#
+# The package is free; the Claude API it calls is PAID, so the check is off by default.
+# To switch it on:
+#   1. pip install -r requirements-claude.txt
+#   2. Give the server a Claude Console sign-in: run `ant auth login` (Anthropic's CLI), or set
+#      ANTHROPIC_API_KEY in the environment. Never write a key into a project file.
+#   3. Start the backend with DREAMSPACE_CLAUDE_CHECK=1
+# Optional: DREAMSPACE_CLAUDE_MODEL=claude-sonnet-5-5 or claude-haiku-5-5 (cheaper than the
+# default, claude-opus-5-5).
+#
+# Set a monthly spend limit in the Claude Console. Don't switch this on for a public server
+# without a login in front of it: anyone who can use the app could spend your credit.
+anthropic>=2.23,<3

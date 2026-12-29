@@ -87,6 +87,22 @@ def _chord_covered(hx, hy, ex, ey, walls, frac=0.6, face_m=0.10):
     return hit / (n - 1) >= frac
 
 
+def _faces_wall(hx, hy, ex, ey, walls, reach_m=0.5):
+    """True if a wall stands right in front of the chord hinge -> end, along all of it: nobody could walk
+    through a doorway there."""
+    cl = math.hypot(ex - hx, ey - hy)
+    ux, uy = (ex - hx) / cl, (ey - hy) / cl
+    for w in walls:
+        L, vx, vy, nx, ny = _frame(w)
+        if abs(ux * vy - uy * vx) > math.sin(math.radians(5.0)):
+            continue
+        gap = abs(((hx + ex) / 2.0 - w[0]) * nx + ((hy + ey) / 2.0 - w[1]) * ny) - w[4] / 2.0
+        ts = sorted((x - w[0]) * vx + (y - w[1]) * vy for x, y in ((hx, hy), (ex, ey)))
+        if 0.10 < gap <= reach_m and min(L, ts[1]) - max(0.0, ts[0]) >= 0.9 * cl:
+            return True
+    return False
+
+
 def _chord_on_wall(chord, walls):
     """True if some wall runs along the door's chord (hinge -> closed end): parallel within 15 degrees
     and the chord's midpoint within that wall's band. A closed door lies in a wall line."""
@@ -149,6 +165,10 @@ def _door_from_arc(arc, walls):
     covered = [_chord_covered(cx, cy, ex, ey, walls) for ex, ey in ends]
     if covered[0] != covered[1]:
         (ex, ey) = ends[1] if covered[0] else ends[0]
+        return _door(cx, cy, ex, ey, r, ends)
+    faced = [_faces_wall(cx, cy, ex, ey, walls) for ex, ey in ends]
+    if faced[0] != faced[1]:
+        (ex, ey) = ends[1] if faced[0] else ends[0]
         return _door(cx, cy, ex, ey, r, ends)
     best = None
     for ex, ey in ends:

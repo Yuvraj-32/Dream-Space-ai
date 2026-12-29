@@ -397,6 +397,7 @@ export default function App({ project = null, name = null, file = null, onHome, 
               <FloorPlanEditor
                 imageUrl={imageUrl}
                 detection={detection}
+                planSource={detection.preview_url ?? uploadData?.filename}
                 onConfirm={handleConfirmLayout}
                 saved={earlier?.layout}
                 onEdit={setLayout}

@@ -114,7 +114,11 @@ def tile_scale(prims):
     """Millimetres per tile unit. The dataset fits every drawing into a 100 x 100 tile, so the
     real size of a unit varies from tile to tile (door boxes are 0.3 m in one, 1.0 m in the
     next). The labelled doors give it back: a single door's box is about 0.95 m on its long
-    side, a double door's about 1.5 m. Tiles with neither keep the typical 100 mm."""
+    side, a double door's about 1.5 m. Tiles with neither keep the typical 100 mm.
+    So does any tile where a labelled swing is a normal 0.55-1.3 m door at 100 mm: going by the
+    median alone blew up toilets full of 0.6 m cubicle doors by half (found in the Dec 2026 audit)."""
+    if any(p["sem"] in (3, 4) and p["kind"] == "arc" and .55 <= p["r"] * MM_PER_UNIT / 1000 <= 1.3 for p in prims):
+        return MM_PER_UNIT
     def sides(sem):
         boxes = {}
         for p in prims:
@@ -155,14 +159,23 @@ def ground_truth(prims, mm=MM_PER_UNIT):
             o = boxes.get(key)
             boxes[key] = b if o is None else (min(o[0], b[0]), min(o[1], b[1]), max(o[2], b[2]), max(o[3], b[3]))
     m = lambda b: tuple(v * u for v in b)                                       # noqa: E731
-    seg = lambda p: tuple(v * u for v in p["p"])                                # noqa: E731
+
+    def segs(p):                                       # an arc is followed, not cut short between its ends
+        if p["kind"] == "line":
+            return [tuple(v * u for v in p["p"])]
+        sweep = (p["a1"] - p["a0"]) % 360.0
+        n = max(1, math.ceil(sweep / 6.0))
+        at = [math.radians(p["a0"] + sweep * k / n) for k in range(n + 1)]
+        pts = [((p["cx"] + p["r"] * math.cos(a)) * u, (p["cy"] + p["r"] * math.sin(a)) * u) for a in at]
+        return [(*a, *b) for a, b in zip(pts, pts[1:])]
+
     return {
         "doors": [(DOORS[s], m(b)) for (s, _), b in boxes.items() if s in DOORS],
         "windows": [m(b) for (s, _), b in boxes.items() if s in WINDOWS],
         "ignore": [m(b) for (s, _), b in boxes.items() if s == OPENING_SYMBOL],
-        "wall_segs": [seg(p) for p in prims if p["sem"] == WALL and p["kind"] in ("line", "arc")],
-        "opening_segs": [seg(p) for p in prims if p["sem"] in WINDOWS or p["sem"] == CURTAIN
-                         if p["kind"] in ("line", "arc")],
+        "wall_segs": [s for p in prims if p["sem"] == WALL and p["kind"] in ("line", "arc") for s in segs(p)],
+        "opening_segs": [s for p in prims if p["sem"] in WINDOWS or p["sem"] == CURTAIN
+                         if p["kind"] in ("line", "arc") for s in segs(p)],
         "furniture": any(p["sem"] in FURNITURE for p in prims),
         "tile_m": TILE_UNITS * mm / 1000.0, "mm": mm,
     }

@@ -8,6 +8,7 @@ const PATHS = {
   file: <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></>,
   drawing: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 10h8v11" /><path d="M11 14h10" /></>,
   scan: <><path d="M4 8V5a1 1 0 0 1 1-1h3" /><path d="M16 4h3a1 1 0 0 1 1 1v3" /><path d="M20 16v3a1 1 0 0 1-1 1h-3" /><path d="M8 20H5a1 1 0 0 1-1-1v-3" /><path d="M4 12h16" /></>,
+  camera: <><path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z" /><circle cx="12" cy="13" r="4" /></>,
   edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></>,
   cube: <><path d="m21 16-9 5-9-5V8l9-5 9 5z" /><path d="m3 8 9 5 9-5" /><path d="M12 13v8" /></>,
   walk: <><circle cx="13" cy="4" r="2" /><path d="m9 20 3-6 3 3v4" /><path d="m6 12 3-4 4 1 3 3" /></>,

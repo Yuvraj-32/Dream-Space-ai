@@ -2,6 +2,10 @@ import { useEffect, useRef, useState, useCallback, useMemo, useDeferredValue } f
 import { Stage, Layer, Image as KonvaImage, Line, Circle, Rect, Group, Text as KonvaText, Label, Tag } from 'react-konva'
 import useImage from 'use-image'
 import Icon from './Icon'
+import ClaudeCheck from './ClaudeCheck'
+import DoubtPanel from './DoubtPanel'
+import { doubtOf, inPlan, SETTLED, unsettledOf, withUnsettled } from './openingDoubts'
+import { isSliding, slidingPanels, switchStyle } from './slidingDoor'
 import { updateRooms } from '../geometry/roomsFromWalls'
 
 /* ─── constants ─────────────────────────────────────────────── */
@@ -22,6 +26,7 @@ const SEL_COLOR          = '#2563eb'
 const HANDLE_COLOR       = '#ffffff'
 const DOOR_COLOR         = '#2f7d5b'
 const WIN_COLOR          = '#a8650f'
+const DOUBT_COLOR        = '#d97706'
 const OPENING_PICK_PX    = 22     // how close to a wall a click must be to place a door/window
 const MIN_OPENING_M      = 0.4    // smallest opening a designer can make (metres)
 const DEFAULT_OPENING_M  = { door: 0.9, window: 1.2 }
@@ -89,12 +94,14 @@ function toImageWalls(walls, ratio) {
     ...(w.orig ?? { x1: Math.round(w.x1 / rx), y1: Math.round(w.y1 / ry), x2: Math.round(w.x2 / rx), y2: Math.round(w.y2 / ry) }),
     wall_type: w.wall_type,
     ...(w.thickness ? { thickness: w.thickness } : {}),          // image px; 3D falls back to 15 cm
+    ...(w.curve != null ? { curve: w.curve } : {}),              // a piece of a curved wall: 3D draws them as one
   }))
 }
 
+/* Only what is in the plan: suggestions the designer hasn't added stay out of rooms and 3D. */
 function toImageOpenings(openings, ratio) {
   const rx = ratio.x > 0 ? ratio.x : 1, ry = ratio.y > 0 ? ratio.y : 1
-  return openings.map(({ orig, ...o }) => ({
+  return openings.filter(inPlan).map(({ orig, doubt, possible, ...o }) => ({
     ...o,
     ...(orig ?? { x: Math.round(o.x / rx), y: Math.round(o.y / ry) }),
   }))
@@ -106,6 +113,7 @@ function toImageOpenings(openings, ratio) {
    the designer can flip it). */
 function doorSwing(o, wall) {
   const out = { hinge_end: 'start', swing_side: 1, leaves: o.leaves || 1, swing_known: false }
+  if (o.door_style) out.door_style = o.door_style                  // 'sliding'; hinged when absent
   if (!wall || !o.hinge) return out
   const dx = wall.x2 - wall.x1, dy = wall.y2 - wall.y1, L = Math.hypot(dx, dy) || 1
   const ux = dx / L, uy = dy / L
@@ -140,6 +148,15 @@ function swingOutline(op, wall, ax, ay, bx, by) {
     if (leaves === 2) pts.push(hx, hy)                   // back to the hinge before the second leaf
   }
   return pts
+}
+
+/* A sliding door's panels: one line each, on either side of the wall bar. */
+function panelLines(op, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1
+  return slidingPanels(op.leaves).map(({ from, to, track }) => {
+    const ox = (-dy / L) * 7 * track, oy = (dx / L) * 7 * track
+    return [ax + dx * from + ox, ay + dy * from + oy, ax + dx * to + ox, ay + dy * to + oy]
+  })
 }
 
 /* ─── BackgroundImage ─────────────────────────────────────────── */
@@ -177,8 +194,8 @@ function GridLayer({ stageW, stageH, visible }) {
 }
 
 /* ─── Main Editor ────────────────────────────────────────────── */
-/** `saved` is an earlier edit of this detection ({walls, openings, confirmed}, image px); `onEdit` reports every change the same way. */
-export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved, onEdit }) {
+/** `saved` is an earlier edit of this detection ({walls, openings, unsettled, confirmed}, image px); `onEdit` reports every change the same way. */
+export default function FloorPlanEditor({ imageUrl, detection, planSource, onConfirm, saved, onEdit }) {
   const containerRef  = useRef(null)
   const stageRef      = useRef(null)
   const [stageSize,   setStageSz]   = useState({ w: 800, h: 600 })
@@ -228,6 +245,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
         y2:   Math.round(w.y2 * ry),
         wall_type: w.wall_type,
         thickness: w.thickness,
+        curve: w.curve,
         orig: { x1: w.x1, y1: w.y1, x2: w.x2, y2: w.y2 },   // image px, until the designer moves it
       })))
 
@@ -235,7 +253,8 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
       setConfirmed(!!saved?.confirmed)
       // new walls and openings must not reuse an id that is already taken
       for (const it of [...(saved?.walls || []), ...(saved?.openings || [])]) nextId.current = Math.max(nextId.current, (Number(/_new_(\d+)$/.exec(it.id)?.[1]) || 0) + 1)
-      setOpenings(saved ? saved.openings.map(o => ({ ...o, x: Math.round(o.x * rx), y: Math.round(o.y * ry), orig: { x: o.x, y: o.y } })) : (dOpenings || []).map(o => ({
+      const suggested = (detection.possible_openings || []).map(o => ({ ...o, possible: true }))
+      setOpenings(saved ? withUnsettled(saved).map(o => ({ ...o, x: Math.round(o.x * rx), y: Math.round(o.y * ry), orig: { x: o.x, y: o.y } })) : [...(dOpenings || []), ...suggested].map(o => ({
         id:       o.id,
         wallId:   o.wall_id,
         x:        Math.round(o.x * rx),
@@ -243,6 +262,8 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
         type:     o.type,
         width_px: o.width_px || (o.type === 'door' ? 90 : 120),
         orig:     { x: o.x, y: o.y },                       // image px, until the designer moves it
+        possible: !!o.possible,                             // only a suggestion until the designer adds it
+        doubt:    doubtOf(o),                               // why detection is unsure, until the designer settles it
         ...(o.type === 'door' ? doorSwing(o, dWallById.get(o.wall_id)) : {}),
       })))
       
@@ -278,7 +299,9 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
   /* ── report edits, so they can be saved before they are confirmed ── */
   useEffect(() => {
     if (lastDetection.current !== detection || !walls.length) return
-    onEdit?.({ walls: toImageWalls(walls, scaleRatio), openings: toImageOpenings(openings, scaleRatio), confirmed })
+    // Questions still open are saved too, so they are there again when the project is reopened.
+    const unsettled = unsettledOf(openings).map(o => ({ ...toImageOpenings([{ ...o, possible: false }], scaleRatio)[0], doubt: o.doubt, possible: !!o.possible }))
+    onEdit?.({ walls: toImageWalls(walls, scaleRatio), openings: toImageOpenings(openings, scaleRatio), ...(unsettled.length ? { unsettled } : {}), confirmed })
   }, [walls, openings, confirmed])
 
   /* ── keyboard: Delete selected wall ───────────────────────── */
@@ -415,7 +438,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
     const p = projectOnWall(wall, pos.x, pos.y)
     const t = Math.max(Math.min(half, p.len / 2), Math.min(p.len - half, p.t))
     const at = { x: Math.round(wall.x1 + p.ux * t), y: Math.round(wall.y1 + p.uy * t) }
-    setOpenings(os => os.map(o => o.id === op.id ? { ...o, ...at, orig: null } : o))
+    setOpenings(os => os.map(o => o.id === op.id ? { ...o, ...at, orig: null, ...SETTLED } : o))
     return at
   }
 
@@ -433,7 +456,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
     const w = Math.max(minWidthPx() * f, hi - lo)
     const mid = Math.max(w / 2, Math.min(cur.len - w / 2, (lo + hi) / 2))
     setOpenings(os => os.map(o => o.id === op.id ? {
-      ...o, width_px: w / f, x: Math.round(wall.x1 + cur.ux * mid), y: Math.round(wall.y1 + cur.uy * mid), orig: null,
+      ...o, width_px: w / f, x: Math.round(wall.x1 + cur.ux * mid), y: Math.round(wall.y1 + cur.uy * mid), orig: null, ...SETTLED,
     } : o))
     const tEnd = end === 'start' ? mid - w / 2 : mid + w / 2
     return { x: wall.x1 + cur.ux * tEnd, y: wall.y1 + cur.uy * tEnd }
@@ -441,8 +464,16 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
 
   function setOpeningType(id, type) {
     setOpenings(os => os.map(o => o.id === id
-      ? { ...o, type, ...(type === 'door' && !o.hinge_end ? { hinge_end: 'start', swing_side: 1, leaves: 1, swing_known: false } : {}) }
+      ? { ...o, type, ...SETTLED, ...(type === 'door' && !o.hinge_end ? { hinge_end: 'start', swing_side: 1, leaves: 1, swing_known: false } : {}) }
       : o))
+  }
+
+  function acceptOpening(id) {
+    setOpenings(os => os.map(o => o.id === id ? { ...o, ...SETTLED } : o))
+  }
+
+  function switchDoorStyle(id) {
+    setOpenings(os => os.map(o => o.id === id ? { ...switchStyle(o, o.width_px / (metresToImagePx(1) ?? 100)), ...SETTLED } : o))
   }
 
   // Next way the door can hang: hinge at the other end, or opening to the other side.
@@ -534,6 +565,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
     return `${Math.round(dist(w.x1, w.y1, w.x2, w.y2))} px`
   }
 
+  const planOpenings = openings.filter(inPlan)
   const selectedOpening = openings.find(o => o.id === selectedId) || null
 
   /* ── render ──────────────────────────────────────────────── */
@@ -599,6 +631,16 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
           )}
           {selectedOpening?.type === 'door' && !confirmed && (
             <button
+              id="tool-door-style"
+              className="tool-btn"
+              onClick={() => switchDoorStyle(selectedOpening.id)}
+              title="Change between a sliding door and a hinged door"
+            >
+              <Icon name="door" size={14} /> Make it {isSliding(selectedOpening) ? 'hinged' : 'sliding'}
+            </button>
+          )}
+          {selectedOpening?.type === 'door' && !isSliding(selectedOpening) && !confirmed && (
+            <button
               id="tool-flip-swing"
               className="tool-btn"
               onClick={() => flipSwing(selectedOpening.id)}
@@ -620,13 +662,34 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
           </label>
           <div className="wall-count-badge">
             <Icon name="wall" size={13} /> {walls.length} walls{' · '}
-            <Icon name="door" size={13} /> {openings.filter(o => o.type === 'door').length}{' · '}
-            <Icon name="window" size={13} /> {openings.filter(o => o.type !== 'door').length}{' · '}
+            <Icon name="door" size={13} /> {planOpenings.filter(o => o.type === 'door').length}{' · '}
+            <Icon name="window" size={13} /> {planOpenings.filter(o => o.type !== 'door').length}{' · '}
             <Icon name="room" size={13} /> {liveRooms.rooms.length} rooms
           </div>
         </div>
 
         <div className="toolbar-group">
+        <DoubtPanel
+          openings={openings}
+          canvasWidth={stageSize.w}
+          disabled={confirmed}
+          onSelect={id => { setTool('select'); setDrawState(null); setSelectedId(id) }}
+          onAccept={acceptOpening}
+          onRetype={setOpeningType}
+          onRemove={removeById}
+        />
+        {/* optional and paid: shows nothing unless the server has it switched on */}
+        <ClaudeCheck
+          key={planSource}
+          source={planSource}
+          openings={planOpenings}
+          canvasWidth={stageSize.w}
+          getPlan={() => ({ walls: toImageWalls(walls, scaleRatio), openings: toImageOpenings(openings, scaleRatio) })}
+          disabled={confirmed}
+          onSelect={id => { setTool('select'); setDrawState(null); setSelectedId(id) }}
+          onRetype={setOpeningType}
+          onRemove={removeById}
+        />
         {confirmed && (
           <button
             id="btn-edit-layout"
@@ -770,7 +833,7 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
 
             {/* Doors and windows: a bar along the wall. Click to select, drag to slide,
                 drag an end to resize. */}
-            {openings.map(op => {
+            {openings.filter(op => !confirmed || inPlan(op)).map(op => {
               const wall = walls.find(w => w.id === op.wallId)
               const color = op.type === 'door' ? DOOR_COLOR : WIN_COLOR
               if (!wall) {
@@ -782,14 +845,24 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
               const bx = op.x + p.ux * half, by = op.y + p.uy * half
               const isSel = op.id === selectedId
               return (
-                <Group key={op.id}>
-                  {op.type === 'door' && (
+                <Group key={op.id} opacity={op.possible && !isSel ? 0.55 : 1}>
+                  {op.doubt && !confirmed && (
+                    <>
+                      <Circle x={op.x} y={op.y} radius={16} stroke={DOUBT_COLOR} strokeWidth={2.5} dash={[5, 4]} listening={false} />
+                      <KonvaText x={op.x + 13} y={op.y - 24} text="?" fontSize={15} fontStyle="bold"
+                        fill={DOUBT_COLOR} fontFamily="Inter, sans-serif" listening={false} />
+                    </>
+                  )}
+                  {isSliding(op) && !op.possible && panelLines(op, ax, ay, bx, by).map((pts, i) => (
+                    <Line key={i} points={pts} stroke={color} strokeWidth={2.5} listening={false} />
+                  ))}
+                  {op.type === 'door' && !isSliding(op) && !op.possible && (
                     <Line points={swingOutline(op, wall, ax, ay, bx, by)} stroke={color}
                       strokeWidth={1.2} opacity={op.swing_known === false ? 0.45 : 0.85}
                       dash={op.swing_known === false ? [3, 3] : undefined} listening={false} />
                   )}
-                  <Line points={[ax, ay, bx, by]} stroke={isSel ? SEL_COLOR : color} strokeWidth={isSel ? 9 : 7}
-                    lineCap="butt" opacity={0.9} listening={false} />
+                  <Line points={[ax, ay, bx, by]} stroke={isSel ? SEL_COLOR : color} strokeWidth={isSel ? 9 : op.possible ? 3 : 7}
+                    dash={op.possible ? [6, 5] : undefined} lineCap="butt" opacity={0.9} listening={false} />
                   <Circle
                     x={op.x} y={op.y} radius={isSel ? 9 : 8}
                     fill={op.type === 'door' ? 'rgba(47,125,91,0.25)' : 'rgba(168,101,15,0.25)'}
@@ -874,6 +947,8 @@ export default function FloorPlanEditor({ imageUrl, detection, onConfirm, saved,
           ? 'Click to place the second end and finish the wall.'
           : tool === 'door' || tool === 'window'
           ? `Click on a wall to place a ${tool} there.`
+          : selectedOpening?.possible
+          ? `Possible ${selectedOpening.type}, not in the plan yet. Add or ignore it in the "to check" list.`
           : selectedOpening
           ? `${selectedOpening.type === 'door' ? 'Door' : 'Window'} selected. Drag it along the wall, drag a square end to resize it, or press Delete to remove it.`
           : selectedId

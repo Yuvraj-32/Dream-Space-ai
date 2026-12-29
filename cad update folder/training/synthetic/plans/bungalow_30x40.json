@@ -1,0 +1,520 @@
+{
+ "plan": "bungalow_30x40",
+ "file": "bungalow_30x40.dxf",
+ "plan_bbox": [
+  90.65354330708658,
+  31.472440944881896,
+  527.1811023622047,
+  328.5275590551181
+ ],
+ "units": "in",
+ "split": "synthetic",
+ "status": "reviewed",
+ "notes": [
+  "Drawn by training/synthetic/build.py, so the answers are exact. Not a real building.",
+  "design bungalow_30x40, drawing style numbered"
+ ],
+ "walls": [
+  {
+   "id": "w0",
+   "a": [6.821, 0.115],
+   "b": [0.115, 0.115],
+   "t": 0.23
+  },
+  {
+   "id": "w1",
+   "a": [9.869, 3.468],
+   "b": [6.821, 3.468],
+   "t": 0.23
+  },
+  {
+   "id": "w2",
+   "a": [3.315, 3.468],
+   "b": [0.115, 3.468],
+   "t": 0.115
+  },
+  {
+   "id": "w3",
+   "a": [3.315, 4.992],
+   "b": [0.115, 4.992],
+   "t": 0.115
+  },
+  {
+   "id": "w4",
+   "a": [5.601, 6.059],
+   "b": [3.315, 6.059],
+   "t": 0.115
+  },
+  {
+   "id": "w5",
+   "a": [9.869, 7.43],
+   "b": [0.115, 7.43],
+   "t": 0.23
+  },
+  {
+   "id": "w6",
+   "a": [9.869, 3.468],
+   "b": [9.869, 7.43],
+   "t": 0.23
+  },
+  {
+   "id": "w7",
+   "a": [6.821, 0.115],
+   "b": [6.821, 3.468],
+   "t": 0.23
+  },
+  {
+   "id": "w8",
+   "a": [5.601, 6.059],
+   "b": [5.601, 7.43],
+   "t": 0.115
+  },
+  {
+   "id": "w9",
+   "a": [3.315, 0.115],
+   "b": [3.315, 7.43],
+   "t": 0.115
+  },
+  {
+   "id": "w10",
+   "a": [1.639, 3.468],
+   "b": [1.639, 4.992],
+   "t": 0.115
+  },
+  {
+   "id": "w11",
+   "a": [0.115, 0.115],
+   "b": [0.115, 7.43],
+   "t": 0.23
+  }
+ ],
+ "doors": [
+  {
+   "id": "d0",
+   "at": [9.869, 4.233],
+   "w": 1.2,
+   "style": "double"
+  },
+  {
+   "id": "d1",
+   "at": [3.315, 2.858],
+   "w": 0.889,
+   "style": "single"
+  },
+  {
+   "id": "d2",
+   "at": [1.099, 3.468],
+   "w": 0.75,
+   "style": "single"
+  },
+  {
+   "id": "d3",
+   "at": [5.061, 6.059],
+   "w": 0.75,
+   "style": "single"
+  },
+  {
+   "id": "d4",
+   "at": [3.315, 5.525],
+   "w": 0.737,
+   "style": "single"
+  },
+  {
+   "id": "d5",
+   "at": [2.775, 4.992],
+   "w": 0.75,
+   "style": "single"
+  },
+  {
+   "id": "d6",
+   "at": [6.821, 2.858],
+   "w": 0.889,
+   "style": "single"
+  }
+ ],
+ "windows": [
+  {
+   "id": "win0",
+   "at": [7.735, 7.43],
+   "w": 1.8
+  },
+  {
+   "id": "win1",
+   "at": [9.869, 6.565],
+   "w": 1.2
+  },
+  {
+   "id": "win2",
+   "at": [0.115, 1.791],
+   "w": 1.5
+  },
+  {
+   "id": "win3",
+   "at": [1.715, 0.115],
+   "w": 1.2
+  },
+  {
+   "id": "win4",
+   "at": [0.115, 4.23],
+   "w": 0.6
+  },
+  {
+   "id": "win5",
+   "at": [4.458, 7.43],
+   "w": 0.6
+  },
+  {
+   "id": "win6",
+   "at": [1.715, 7.43],
+   "w": 1.2
+  },
+  {
+   "id": "win7",
+   "at": [0.115, 6.211],
+   "w": 1.2
+  },
+  {
+   "id": "win8",
+   "at": [5.068, 0.115],
+   "w": 1.2
+  }
+ ],
+ "rooms": [
+  {
+   "id": "r0",
+   "name": "PARKING",
+   "type": "garage",
+   "at": [9.012, 2.682],
+   "dims_ft": [13.62, 11.0],
+   "outline": [
+    [11.088, 3.468],
+    [11.088, 0.115],
+    [6.936, 0.115],
+    [6.936, 3.353],
+    [9.984, 3.353],
+    [9.984, 3.468]
+   ]
+  },
+  {
+   "id": "r1",
+   "name": "OTLA",
+   "type": "outdoor",
+   "at": [10.536, 4.535],
+   "dims_ft": [3.62, 7.0],
+   "outline": [
+    [11.088, 5.601],
+    [11.088, 3.468],
+    [9.984, 3.468],
+    [9.984, 5.601]
+   ]
+  },
+  {
+   "id": "r2",
+   "name": "LIVING ROOM",
+   "type": "living_room",
+   "at": [7.677, 4.864],
+   "dims_ft": null,
+   "outline": [
+    [5.601, 3.468],
+    [5.601, 6.001],
+    [5.659, 6.001],
+    [5.659, 7.315],
+    [9.754, 7.315],
+    [9.754, 3.583],
+    [6.706, 3.583],
+    [6.706, 3.468]
+   ],
+   "zone": "DINING+LIVING ROOM+PASSAGE+STAIR"
+  },
+  {
+   "id": "r3",
+   "name": "STAIR",
+   "type": "entry",
+   "at": [3.951, 1.239],
+   "dims_ft": null,
+   "outline": [
+    [6.706, 2.249],
+    [6.706, 0.23],
+    [3.373, 0.23],
+    [3.373, 2.249]
+   ],
+   "zone": "DINING+LIVING ROOM+PASSAGE+STAIR"
+  },
+  {
+   "id": "r4",
+   "name": "PASSAGE",
+   "type": "entry",
+   "at": [4.807, 2.858],
+   "dims_ft": null,
+   "outline": [
+    [6.706, 3.468],
+    [6.706, 2.249],
+    [3.373, 2.249],
+    [3.373, 3.468]
+   ],
+   "zone": "DINING+LIVING ROOM+PASSAGE+STAIR"
+  },
+  {
+   "id": "r5",
+   "name": "DINING",
+   "type": "dining",
+   "at": [4.487, 5.352],
+   "dims_ft": null,
+   "outline": [
+    [5.601, 3.468],
+    [3.373, 3.468],
+    [3.373, 6.001],
+    [5.601, 6.001]
+   ],
+   "zone": "DINING+LIVING ROOM+PASSAGE+STAIR"
+  },
+  {
+   "id": "r6",
+   "name": "COMMON TOILET",
+   "type": "bath",
+   "at": [4.583, 7.075],
+   "dims_ft": [7.12, 3.93],
+   "outline": [
+    [3.373, 7.315],
+    [5.544, 7.315],
+    [5.544, 6.116],
+    [3.373, 6.116]
+   ]
+  },
+  {
+   "id": "r7",
+   "name": "BED ROOM",
+   "type": "bedroom",
+   "at": [1.31, 2.654],
+   "dims_ft": [9.93, 10.43],
+   "outline": [
+    [3.258, 0.23],
+    [0.23, 0.23],
+    [0.23, 3.41],
+    [3.258, 3.41]
+   ]
+  },
+  {
+   "id": "r8",
+   "name": "ATT. TOILET",
+   "type": "bath",
+   "at": [0.625, 4.417],
+   "dims_ft": [4.43, 4.62],
+   "outline": [
+    [0.23, 4.934],
+    [1.581, 4.934],
+    [1.581, 3.525],
+    [0.23, 3.525]
+   ]
+  },
+  {
+   "id": "r9",
+   "name": "STORE",
+   "type": "storage",
+   "at": [2.153, 4.14],
+   "dims_ft": [5.12, 4.62],
+   "outline": [
+    [1.696, 3.525],
+    [1.696, 4.934],
+    [3.258, 4.934],
+    [3.258, 3.525]
+   ]
+  },
+  {
+   "id": "r10",
+   "name": "KITCHEN",
+   "type": "kitchen",
+   "at": [1.491, 6.182],
+   "dims_ft": [9.93, 7.43],
+   "outline": [
+    [0.23, 7.315],
+    [3.258, 7.315],
+    [3.258, 5.049],
+    [0.23, 5.049]
+   ]
+  }
+ ],
+ "check": [],
+ "lines": {
+  "90": "wall",
+  "91": "wall",
+  "92": "wall",
+  "93": "wall",
+  "94": "wall",
+  "95": "wall",
+  "96": "wall",
+  "97": "wall",
+  "98": "wall",
+  "99": "wall",
+  "9A": "wall",
+  "9B": "wall",
+  "9C": "wall",
+  "9D": "wall",
+  "9E": "wall",
+  "9F": "wall",
+  "A0": "wall",
+  "A1": "wall",
+  "A2": "wall",
+  "A3": "wall",
+  "A4": "wall",
+  "A5": "wall",
+  "A6": "wall",
+  "A7": "wall",
+  "A8": "wall",
+  "A9": "wall",
+  "AA": "wall",
+  "AB": "wall",
+  "AC": "wall",
+  "AD": "wall",
+  "AE": "wall",
+  "AF": "wall",
+  "B0": "wall",
+  "B1": "wall",
+  "B2": "wall",
+  "B3": "wall",
+  "B4": "wall",
+  "B5": "wall",
+  "B6": "wall",
+  "B7": "wall",
+  "B8": "wall",
+  "B9": "wall",
+  "BA": "wall",
+  "BB": "wall",
+  "BC": "wall",
+  "BD": "wall",
+  "BE": "wall",
+  "BF": "wall",
+  "C0": "wall",
+  "C1": "wall",
+  "C2": "wall",
+  "C3": "wall",
+  "C4": "wall",
+  "C5": "wall",
+  "C6": "wall",
+  "C7": "wall",
+  "C8": "wall",
+  "C9": "wall",
+  "CA": "wall",
+  "CB": "wall",
+  "CC": "wall",
+  "CD": "wall",
+  "CE": "wall",
+  "CF": "wall",
+  "D0": "wall",
+  "D1": "wall",
+  "D2": "wall",
+  "D3": "wall",
+  "D4": "wall",
+  "D5": "wall",
+  "D6": "wall",
+  "D7": "wall",
+  "D8": "wall",
+  "D9": "wall",
+  "DA": "wall",
+  "DB": "wall",
+  "DC": "wall",
+  "DD": "wall",
+  "DE": "wall",
+  "DF": "wall",
+  "E0": "wall",
+  "E1": "wall",
+  "E2": "wall",
+  "E3": "wall",
+  "E4": "wall",
+  "E5": "wall",
+  "E6": "wall",
+  "E7": "wall",
+  "E8": "wall",
+  "E9": "wall",
+  "EA": "wall",
+  "EB": "wall",
+  "EC": "wall",
+  "ED": "wall",
+  "EE": "wall",
+  "EF": "wall",
+  "F0": "wall",
+  "F1": "wall",
+  "F2": "wall",
+  "F3": "wall",
+  "F4": "wall",
+  "F5": "wall",
+  "F6": "wall",
+  "F7": "wall",
+  "F8": "wall",
+  "F9": "wall",
+  "FA": "wall",
+  "FB": "wall",
+  "FC": "wall",
+  "FD": "wall",
+  "FE": "wall",
+  "FF": "wall",
+  "100": "wall",
+  "101": "wall",
+  "102": "wall",
+  "103": "wall",
+  "104": "wall",
+  "105": "wall",
+  "106": "wall",
+  "107": "wall",
+  "108": "wall",
+  "109": "wall",
+  "10A": "wall",
+  "10B": "wall",
+  "10C": "wall",
+  "10D": "wall",
+  "10E": "wall",
+  "10F": "wall",
+  "110": "door",
+  "111": "door",
+  "112": "door",
+  "113": "door",
+  "114": "door",
+  "115": "door",
+  "116": "door",
+  "117": "door",
+  "118": "door",
+  "119": "door",
+  "11A": "door",
+  "11B": "door",
+  "11C": "door",
+  "11D": "door",
+  "11E": "door",
+  "11F": "door",
+  "120": "window",
+  "121": "window",
+  "122": "window",
+  "123": "window",
+  "124": "window",
+  "125": "window",
+  "126": "window",
+  "127": "window",
+  "128": "window",
+  "129": "window",
+  "12A": "window",
+  "12B": "window",
+  "12C": "window",
+  "12D": "window",
+  "12E": "window",
+  "12F": "window",
+  "130": "window",
+  "131": "window",
+  "132": "window",
+  "133": "window",
+  "134": "window",
+  "135": "window",
+  "136": "window",
+  "137": "window",
+  "138": "window",
+  "139": "window",
+  "13A": "window",
+  "13B": "window",
+  "13C": "window",
+  "13D": "window",
+  "13E": "window",
+  "13F": "window",
+  "140": "window",
+  "141": "window",
+  "142": "window",
+  "143": "window"
+ }
+}

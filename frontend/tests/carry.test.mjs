@@ -1,6 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { carryFinishes } from '../src/lib/carry.js'
+import { carryFinishes, firstLayout } from '../src/lib/carry.js'
+import { withUnsettled } from '../src/components/openingDoubts.js'
+
+test('a saved plan keeps its curved walls, doubts and suggestions', () => {
+  const layout = firstLayout({
+    walls: [{ id: 'w', x1: 0, y1: 0, x2: 9, y2: 0, wall_type: 'h', curve: 2 }],
+    openings: [{ id: 'sure', wall_id: 'w', type: 'door' }, { id: 'unsure', wall_id: 'w', type: 'door', confidence: 0.4, confidence_level: 'low' }],
+    possible_openings: [{ id: 'maybe', wall_id: 'w', type: 'window', confidence: 0.2, confidence_level: 'low' }],
+  })
+  assert.equal(layout.walls[0].curve, 2)
+  assert.deepEqual(layout.openings.map((o) => o.id), ['sure', 'unsure'])              // a suggestion is not in the plan
+  const back = withUnsettled(layout)
+  assert.deepEqual(back.map((o) => [o.id, !!o.doubt, !!o.possible, o.wallId]), [['sure', false, false, 'w'], ['unsure', true, false, 'w'], ['maybe', true, true, 'w']])
+  assert.equal('unsettled' in firstLayout({ walls: [], openings: [] }), false)
+})
 
 const oak = { materialId: 'oak' }, clay = { materialId: 'clay' }
 const w = (id, x1, y1, x2, y2) => ({ id, x1, y1, x2, y2 }), room = (id, x, y, s) => ({ id, polygon: [[x, y], [x + s, y], [x + s, y + s], [x, y + s]] })
