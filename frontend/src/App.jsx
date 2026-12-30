@@ -6,7 +6,7 @@ import DetectionOverlay from './components/DetectionOverlay'
 import DetectionStats from './components/DetectionStats'
 import FloorPlanEditor from './components/FloorPlanEditor'
 import Icon from './components/Icon'
-import Logo, { LogoMark } from './components/Logo'
+import Logo from './components/Logo'
 import AccountMenu from './components/AccountMenu'
 import useSaver from './lib/useSaver'
 import { planFile as fetchPlan, redetect, saveThumbnail } from './lib/projects'
@@ -254,10 +254,10 @@ export default function App({ project = null, name = null, file = null, onHome, 
         <div className="header-logo">
           {onHome
             ? <>
-                <button className="home-link" onClick={goHome} aria-label={`DreamSpace: back to ${homeLabel.toLowerCase()}`}><Logo size={28} /></button>
+                <button className="home-link" onClick={goHome} aria-label={`DreamSpace: back to ${homeLabel.toLowerCase()}`}><Logo /></button>
                 <button className="back-link" onClick={goHome}><Icon name="arrowLeft" size={15} />{homeLabel}</button>
               </>
-            : <Logo size={28} />}
+            : <Logo />}
           {saved && <button className="project-name" title="Rename" onClick={() => onRename?.(saved)}>{name ?? saved.name}</button>}
           {onHome && status !== 'none' && (
             <span className={`save-state ${status}`} role="status" title={problem || undefined}>
@@ -434,7 +434,7 @@ export default function App({ project = null, name = null, file = null, onHome, 
               onDrop={onWelcomeDrop}
             >
               <div className="welcome-card">
-                <LogoMark size={44} className="welcome-mark" />
+                <img src="/logo.svg" alt="DreamSpace AI" width="210" className="welcome-mark" />
                 <div className="welcome-eyebrow">AI interior design</div>
                 <h1 className="welcome-title">Turn a floor plan into a space your clients can walk through</h1>
                 <p className="welcome-sub">

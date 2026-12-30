@@ -83,7 +83,7 @@ export default function Workspace() {
 
   return (
     <div className="ws">
-      <header><a className="ws-brand" href="/"><LogoMark size={28} />DreamSpace AI</a><AccountMenu /></header>
+      <header><a className="ws-brand" href="/"><LogoMark size={36} title="" /><span>DreamSpace <b>AI</b></span></a><AccountMenu /></header>
       {problem && <p className="ws-problem" role="alert">{problem} {!projects && <button onClick={() => { setProblem(''); refresh() }}>Try again</button>}</p>}
       {busy || (!projects && !problem) ? <p className="ws-loading" role="status">{busy || 'Loading your projects…'}</p>
         : active.length > 1 ? <Many projects={active} places={places} onOpen={open} onAsk={(kind, project) => setAsk({ kind, project })} onNew={pick} />

@@ -1,5 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
-  <!-- Browser-tab icon: white DreamSpace mark on a terracotta tile (reads at 16 px). -->
-  <rect width="96" height="96" rx="22" fill="#b8553a"/>
-  <path fill="#ffffff" fill-rule="evenodd" d="M27 86V38a21 21 0 0 1 42 0v48zM48 34c1.5 10.6 4 14.7 13.2 17.5-9.2 2.8-11.7 6.9-13.2 17.5-1.5-10.6-4-14.7-13.2-17.5 9.2-2.8 11.7-6.9 13.2-17.5z"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0.0 0.0 512.0 512.0" role="img" aria-label="DreamSpace AI"><title>DreamSpace AI</title><rect width="512" height="512" rx="112" fill="#fbf4ea"/><g transform="translate(256 256) scale(1.24) translate(-575 -261)"><path fill="#ae895c" d="M430 386C476 368 524 361 573 361C624 361 672 368 720 388C672 380 624 379 573 379C524 379 476 378 430 386Z"/><path fill="#99481d" d="M448 133.500L503.300 160.500V344.500C484 345 466 346.500 448 350.500Z"/><path fill="#3d220f" d="M471 137.300H571C601 137 630 144.500 652 160.500C684 184 702.500 219 702.500 260C702.500 299 686 330 656 356.500L603 349.500C643 337 660.500 314 660.500 258C660.500 232 658 213 640 200C607 177 554 165 510 155C497 151 486 145 471 137.300Z"/></g></svg>

@@ -4,7 +4,7 @@
 .ws h1, .ws h2, .ws-dialog h2 { font-family: Marcellus, serif; font-weight: 400; line-height: 1.08; letter-spacing: -.015em; text-wrap: balance; }
 .ws :focus-visible, .ws-dialog :focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
 .ws header { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: center; padding: 22px var(--edge); }
-.ws-brand { display: inline-flex; align-items: center; gap: 10px; color: inherit; font: 400 21px/1 Marcellus, serif; text-decoration: none; } .ws-brand svg { color: var(--clay); }
+.ws-brand { display: inline-flex; align-items: center; gap: 10px; color: inherit; font: 400 21px/1 Marcellus, serif; text-decoration: none; } .ws-brand b { font-weight: 400; color: #99481d; }
 .ws-btn { min-height: 50px; padding: 12px 26px; border: 0; border-radius: 3px; background: var(--clay); color: #fff; font-weight: 600; cursor: pointer; transition: background .2s; } .ws-btn:hover { background: var(--clay-deep); } .ws-btn:disabled { opacity: .5; cursor: default; }
 .ws-problem { margin: 0 var(--edge) 10px; padding: 12px 16px; border-radius: 3px; background: #f8e2da; color: #7c2410; } .ws-problem button { border: 0; background: none; color: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .ws-loading { margin: auto; padding-bottom: 12vh; color: var(--soft); font: 400 26px Marcellus, serif; }
@@ -15,7 +15,7 @@
 .ws-drop { position: fixed; inset: 16px; z-index: 5; display: grid; place-items: center; border: 3px solid var(--clay); border-radius: 6px; background: #f2ebdfe8; font: 400 clamp(34px, 5vw, 70px) Marcellus, serif; pointer-events: none; }
 
 .ws-mine { flex: 1; display: grid; grid-template-columns: 1.55fr 1fr; gap: clamp(30px, 5vw, 84px); align-items: center; padding: 10px var(--edge) 50px; }
-.ws-cover { position: relative; overflow: hidden; height: min(70vh, 48vw); padding: 0; border: 0; border-radius: 5px; background: #f4f1ec; box-shadow: 0 30px 60px -30px #2b1d1566; cursor: pointer; } .ws-cover.bare { background: var(--walnut); color: #8a6a54; } .ws-cover > svg { margin: auto; }
+.ws-cover { position: relative; overflow: hidden; height: min(70vh, 48vw); padding: 0; border: 0; border-radius: 5px; background: #f4f1ec; box-shadow: 0 30px 60px -30px #2b1d1566; cursor: pointer; } .ws-cover.bare { background: var(--walnut); --mark-wall: #8a6a54; --mark-curve: #8a6a54; --mark-ground: #8a6a54; } .ws-cover > svg { margin: auto; }
 .ws-cover img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .8s cubic-bezier(.2,.7,.2,1); } .ws-cover:hover img { transform: scale(1.04); }
 .ws-mine h1 { font-size: clamp(38px, 4vw, 62px); overflow-wrap: anywhere; } .ws-mine p { margin-top: 12px; color: var(--soft); } .ws-mine .ws-btn { margin-top: 28px; }
 .ws-mine .ws-quiet { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 22px; } .ws-quiet button { padding: 6px 0; border: 0; background: none; color: var(--soft); text-decoration: underline; text-underline-offset: 4px; cursor: pointer; } .ws-quiet button:hover { color: var(--ink); }
@@ -42,7 +42,7 @@
 .header-logo > * { flex-shrink: 0; }
 .back-link { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--border-bright); border-radius: var(--radius-md); background: none; color: var(--text-primary); font-family: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; } .back-link:hover { background: var(--bg-sunken); }
 .header-logo > .project-name { flex: 0 1 auto; min-width: 0; }
-@media (max-width: 1320px) { .home-link .brand-name, .home-link .brand-ai { display: none; } }
+@media (max-width: 1320px) { .home-link .brand-name { display: none; } }
 @media (max-width: 1100px) { .header-phase { display: none; } }
 @media (max-width: 900px) { .header .project-name { display: none; } }
 .project-name { max-width: 24ch; overflow: hidden; margin-left: 0; padding: 4px 0 4px 14px; border: 0; border-left: 1px solid var(--border-bright); background: none; color: var(--text-primary); font: 400 18px/1.2 var(--font-display); text-overflow: ellipsis; white-space: nowrap; cursor: pointer; } .project-name:hover { text-decoration: underline; text-underline-offset: 4px; }
