@@ -59,6 +59,9 @@ RUN python -c "import easyocr; easyocr.Reader(['en'], gpu=False)"
 COPY backend/ ./
 COPY ["cad update folder/backend/", "/app/cad update folder/backend/"]
 
+# Make the faster text finder now, so the first visitor doesn't wait for it.
+RUN python -c "import easyocr, fast_text; assert fast_text.speed_up(easyocr.Reader(['en'], gpu=False))"
+
 # Stop the build here, not the live server, if the app cannot start.
 RUN DREAMSPACE_PRELOAD=0 python -c "import main"
 
