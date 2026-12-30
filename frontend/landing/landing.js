@@ -121,6 +121,8 @@ photo.then((i) => { room = i; redraw() })
 
 // The menu becomes a solid bar once the hero has scrolled away.
 new IntersectionObserver(([e]) => document.body.classList.toggle('past', !e.isIntersecting), { rootMargin: '-80px 0px 0px' }).observe(hero)
+// It slides away after the questions, once the door scene reaches the top of the screen.
+new IntersectionObserver(([e]) => document.body.classList.toggle('ending', e.isIntersecting), { rootMargin: '0px 0px -90%' }).observe(document.querySelector('footer'))
 
 // How it works: pre-rendered frames of the plan building itself, driven by scroll.
 const how = document.querySelector('.how'), build = how.querySelector('.build')

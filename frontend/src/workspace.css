@@ -3,8 +3,8 @@
 .ws { display: flex; flex-direction: column; height: 100dvh; overflow-y: auto; background: var(--plaster); }
 .ws h1, .ws h2, .ws-dialog h2 { font-family: Marcellus, serif; font-weight: 400; line-height: 1.08; letter-spacing: -.015em; text-wrap: balance; }
 .ws :focus-visible, .ws-dialog :focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
-.ws header { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: center; padding: 22px var(--edge); }
-.ws-brand { display: inline-flex; align-items: center; gap: 10px; color: inherit; font: 400 21px/1 Marcellus, serif; text-decoration: none; } .ws-brand b { font-weight: 400; color: #99481d; }
+.ws header { position: relative; z-index: 2; display: flex; justify-content: space-between; align-items: center; padding: 16px var(--edge); }
+.ws-brand { display: inline-flex; align-items: center; gap: 12px; color: inherit; font: 400 27px/1 Marcellus, serif; text-decoration: none; white-space: nowrap; } .ws-brand img { width: auto; height: 56px; } .ws-brand b { font-weight: 400; color: #99481d; }
 .ws-btn { min-height: 50px; padding: 12px 26px; border: 0; border-radius: 3px; background: var(--clay); color: #fff; font-weight: 600; cursor: pointer; transition: background .2s; } .ws-btn:hover { background: var(--clay-deep); } .ws-btn:disabled { opacity: .5; cursor: default; }
 .ws-problem { margin: 0 var(--edge) 10px; padding: 12px 16px; border-radius: 3px; background: #f8e2da; color: #7c2410; } .ws-problem button { border: 0; background: none; color: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .ws-loading { margin: auto; padding-bottom: 12vh; color: var(--soft); font: 400 26px Marcellus, serif; }
@@ -32,6 +32,7 @@
 .ws-dialog h2 { font-size: 34px; overflow-wrap: anywhere; } .ws-dialog p { margin-top: 12px; color: var(--soft); } .ws-dialog label { display: block; margin-top: 20px; font-weight: 500; } .ws-dialog input { display: block; width: 100%; min-height: 52px; margin-top: 7px; padding: 0 15px; border: 1px solid #b9ab9a; border-radius: 3px; background: #fff; font: inherit; }
 .ws-foot { display: flex; justify-content: flex-end; align-items: center; gap: 20px; margin-top: 28px; } .ws-plain { border: 0; background: none; color: var(--ink); font-weight: 500; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 @media (max-width: 860px) {
+  .ws-brand { gap: 9px; font-size: 22px; } .ws-brand img { height: 44px; }
   .ws-mine { grid-template-columns: 1fr; align-content: start; } .ws-cover { height: 64vw; }
   .ws-first { align-items: flex-start; background: linear-gradient(#f2ebdf 46%, #f2ebdf00 68%), url(/landing/sketch.webp) 70% 100% / auto 58% no-repeat #f2ebdf; padding-top: 110px; } .ws-dialog { padding: 26px 22px 20px; }
 }

@@ -1,7 +1,8 @@
 /**
  * DreamSpace small mark: the D of the full logo (public/logo.svg) without the room details, for small sizes.
  * A terracotta wall, a brown curve and the ground line. On dark backgrounds, set --mark-wall, --mark-curve
- * and --mark-ground in CSS. The same drawing is in index.html, login/index.html and public/favicon.svg.
+ * and --mark-ground in CSS. public/favicon.svg has the same drawing. The landing, login and projects pages
+ * have space for the picture with the room in it (public/logo-picture.svg).
  */
 export function LogoMark({ size = 28, className = '', title = 'DreamSpace AI' }) {
   return (
