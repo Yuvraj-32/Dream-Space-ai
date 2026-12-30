@@ -36,7 +36,7 @@ git-ignored assets:
 
 ```bash
 cd backend
-venv\Scripts\python -m pip install -r requirements-ml.txt --index-url https://download.pytorch.org/whl/cpu
+venv\Scripts\python -m pip install -r requirements-ml.txt --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
 
 # 1. Clone the CubiCasa5k model repo (code + backbone weights)
 git clone https://github.com/CubiCasa/CubiCasa5k.git ml/CubiCasa5k

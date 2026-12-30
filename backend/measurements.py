@@ -27,7 +27,10 @@ def _get_reader():
     global _reader
     if _reader is None:
         import easyocr
-        _reader = easyocr.Reader(["en"], gpu=False)
+        from fast_text import speed_up
+        reader = easyocr.Reader(["en"], gpu=False)
+        speed_up(reader)
+        _reader = reader
     return _reader
 
 
