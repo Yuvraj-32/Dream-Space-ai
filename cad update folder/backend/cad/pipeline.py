@@ -113,6 +113,7 @@ def inspect_file(src_path, cache_root, use_cache=True):
             cached = {}
         if cached.get("inspect_version") == INSPECT_VERSION:
             cached["cached"] = True
+            os.utime(cache_json)           # still in use: see backend/uploads_cleanup.py
             return cached
 
     timings = {}

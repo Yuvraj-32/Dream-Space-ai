@@ -65,6 +65,9 @@ RUN python -c "import easyocr, fast_text; assert fast_text.speed_up(easyocr.Read
 # Stop the build here, not the live server, if the app cannot start.
 RUN DREAMSPACE_PRELOAD=0 python -c "import main"
 
+# Uploaded plans are deleted this many hours after their last use (uploads_cleanup.py).
+ENV DREAMSPACE_DELETE_UPLOADS_AFTER_HOURS=1
+
 # Most hosts inject $PORT. Shell form so the ${PORT:-7860} default expands.
 EXPOSE 7860
 CMD uvicorn main:app --host 0.0.0.0 --port ${PORT:-7860}

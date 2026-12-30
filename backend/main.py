@@ -11,6 +11,7 @@ from cad.converter import CAD_EXTS, MAX_CAD_BYTES, CadError  # noqa: E402
 from cad.detect import detect_file as detect_cad_file  # noqa: E402
 from cad.routes import create_cad_router  # noqa: E402
 from claude_check import create_claude_router  # noqa: E402
+import uploads_cleanup  # noqa: E402
 
 app = FastAPI(title="DreamSpace AI Backend", version="0.3.0")
 
@@ -64,6 +65,11 @@ def _warm_models():
     finally:
         _warm_info["seconds"] = round(time.perf_counter() - t0, 1)
         _warm_done.set()
+
+
+@app.on_event("startup")
+def _start_uploads_cleanup():
+    uploads_cleanup.start(UPLOAD_DIR, CAD_CACHE_DIR)
 
 
 @app.on_event("startup")
@@ -212,6 +218,7 @@ def upload_floor_plan(file: UploadFile = File(...)):
             content={"error": f"Unsupported extension '{ext}'. Use JPEG, PNG, BMP, TIFF, WebP, DWG, or DXF."},
         )
 
+    uploads_cleanup.clean(UPLOAD_DIR, CAD_CACHE_DIR)
     filename = safe_filename(original_name)
     save_path = os.path.join(UPLOAD_DIR, filename)
 
@@ -251,8 +258,9 @@ def detect_walls(filename: str, engine: str = "classical", measure: bool = False
     if not os.path.exists(image_path):
         raise HTTPException(
             status_code=404,
-            detail=f"File '{filename}' not found. Upload it first via POST /upload.",
+            detail="This plan is no longer on the server. Please upload it again.",
         )
+    os.utime(image_path)                    # in use: see uploads_cleanup.py
     if _is_cad(image_path):
         # Automatic path (suggested drawing + suggested layer roles). The UI uses
         # /cad/inspect + /cad/detect so the user can review both first.

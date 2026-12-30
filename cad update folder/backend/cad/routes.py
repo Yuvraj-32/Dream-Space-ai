@@ -39,7 +39,8 @@ def create_cad_router(upload_dir, cache_root):
             raise HTTPException(400, "Expected an uploaded CAD filename (from POST /upload).")
         path = os.path.join(upload_dir, filename)
         if not os.path.isfile(path):
-            raise HTTPException(404, f"File '{filename}' not found. Upload it first via POST /upload.")
+            raise HTTPException(404, "This drawing is no longer on the server. Please upload it again.")
+        os.utime(path)                     # in use: see backend/uploads_cleanup.py
         return path
 
     @router.get("/health")

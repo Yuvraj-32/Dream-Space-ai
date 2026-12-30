@@ -197,7 +197,7 @@ Vercel for the frontend has no real tradeoff either way; any static host
 |---|---|---|
 | Backend has no login | Only the website's sign-in stands in front of it; someone who knows the backend address can still call it | Check the Supabase sign-in on the backend + rate limiting |
 | One plan is read at a time | Keeps memory use safe; others wait their turn, and the rest of the site keeps working | More servers, or a job queue |
-| Uploads stay on the server | Lost when the container is replaced; saved projects are in Supabase and are not affected | Delete uploads on a schedule |
+| Uploaded plans are deleted from the server an hour after their last use | Saved projects are in Supabase and are not affected. Change it with `DREAMSPACE_DELETE_UPLOADS_AFTER_HOURS` (0 keeps everything) | Nothing more |
 | No image upload size limit | Plans are usually small (AutoCAD files are limited to 50 MB) | A size cap, to control compute cost |
 | Manual server ops | Fine for a single demo VM | Managed hosting / auto-scaling |
 

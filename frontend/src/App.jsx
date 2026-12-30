@@ -163,12 +163,14 @@ export default function App({ project = null, name = null, file = null, onHome, 
         try { await applyReading(res, await picture.blob()) } catch (e) { agreed.current = false; notAgain(e) }
         return
       }
-      setImageUrl(cadUrl(res.preview_url))
+      // The page keeps its own copy of the picture: the server deletes its copy after a while.
+      const picture = await fetch(cadUrl(res.preview_url)).then((r) => (r.ok ? r.blob() : null)).catch(() => null)
+      setImageUrl(picture ? URL.createObjectURL(picture) : cadUrl(res.preview_url))
       setDetection(res)
       setLayout(null)
       setConfirmedLayout(null)
       setActiveView('editor')
-      fetch(cadUrl(res.preview_url)).then((r) => (r.ok ? r.blob() : null)).then((b) => b && keep(res, b)).catch((e) => console.error('Saving:', e))
+      if (picture) keep(res, picture)
     } catch (err) {
       setCadError(err.message)
     } finally {
