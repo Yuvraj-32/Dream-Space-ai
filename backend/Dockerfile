@@ -1,14 +1,29 @@
 # DreamSpace AI backend — CPU-only inference (no GPU needed).
 #
-# Builds a self-contained image: base deps, the ML engine (torch CPU +
-# CubiCasa5k model code + pretrained weights), and a pre-warmed EasyOCR
-# model cache, so the container never depends on reaching Google Drive /
-# GitHub / the EasyOCR CDN again after build time.
+# Build from the REPOSITORY ROOT, because the AutoCAD code lives outside backend/:
 #
-# Designed for Hugging Face Spaces (Docker SDK) but portable to any
-# container host — see ../DEPLOYMENT.md.
+#   docker build -f backend/Dockerfile -t dreamspace-backend .
+#
+# Builds a self-contained image: base deps, the AutoCAD (.dwg) converter, the ML
+# engine (torch CPU + CubiCasa5k model code + pretrained weights), and a pre-warmed
+# EasyOCR model cache, so the container never depends on reaching Google Drive /
+# GitHub / the EasyOCR CDN again after build time. See ../DEPLOYMENT.md.
 
-FROM python:3.11-slim
+# ── LibreDWG's dwg2dxf, compiled from source (works on both Intel and ARM servers) ──
+FROM python:3.12-slim AS libredwg
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential ca-certificates curl pkg-config xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+RUN curl -fsSL -o libredwg.tar.xz \
+        https://github.com/LibreDWG/libredwg/releases/download/0.14/libredwg-0.14.tar.xz \
+    && echo "62ebb73b984f865960f20ed26619ea5f8789d5e3fd088fa40a2598384da81275  libredwg.tar.xz" | sha256sum -c - \
+    && tar xf libredwg.tar.xz --strip-components=1 \
+    && ./configure --disable-bindings --disable-shared --disable-docs --prefix=/opt/libredwg \
+    && make -j"$(nproc)" \
+    && make install
+
+FROM python:3.12-slim
 
 # opencv-python-headless still needs a couple of runtime libs even without
 # GUI support; git is needed to clone the CubiCasa5k model repo.
@@ -16,10 +31,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git libglib2.0-0 libsm6 libxext6 libxrender1 \
     && rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app
+COPY --from=libredwg /opt/libredwg/bin/dwg2dxf /usr/local/bin/dwg2dxf
+RUN dwg2dxf --version
 
-# ── Python deps (two layers, so an app-code change doesn't reinstall torch) ──
-COPY requirements.txt requirements-ml.txt ./
+# Same folder layout as the repository: main.py looks for ../cad update folder/backend
+WORKDIR /app/backend
+
+# ── Python deps (before the app code, so a code change doesn't reinstall torch) ──
+COPY backend/requirements.txt backend/requirements-ml.txt ./
 RUN pip install --no-cache-dir -r requirements.txt \
     && pip install --no-cache-dir -r requirements-ml.txt \
         --index-url https://download.pytorch.org/whl/cpu \
@@ -37,9 +56,12 @@ RUN mkdir -p ml/weights && python -m gdown \
 RUN python -c "import easyocr; easyocr.Reader(['en'], gpu=False)"
 
 # ── App code ──
-COPY . .
+COPY backend/ ./
+COPY ["cad update folder/backend/", "/app/cad update folder/backend/"]
 
-# Hugging Face Spaces (Docker SDK) expects the app on port 7860; most other
-# hosts inject $PORT. Shell form so the ${PORT:-7860} default expands.
+# Stop the build here, not the live server, if the app cannot start.
+RUN DREAMSPACE_PRELOAD=0 python -c "import main"
+
+# Most hosts inject $PORT. Shell form so the ${PORT:-7860} default expands.
 EXPOSE 7860
 CMD uvicorn main:app --host 0.0.0.0 --port ${PORT:-7860}

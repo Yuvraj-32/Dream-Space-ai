@@ -14,6 +14,18 @@ export function doubtOf(o) {
   return { score: o.confidence, maybe: o.maybe === 'door' ? 'door' : null, reasons: o.reasons || [] }
 }
 
+/** Openings the designer still has to deal with: doubtful ones, and suggestions not added. */
+export const unsettledOf = openings => openings.filter(o => o.doubt || o.possible)
+
+/** The openings of a saved layout, with its open questions and suggestions (`unsettled`) put back. */
+export function withUnsettled({ openings = [], unsettled = [] }) {
+  const open = new Map(unsettled.map(o => [o.id, o]))
+  return [
+    ...openings.map(o => (open.has(o.id) ? { ...o, doubt: open.get(o.id).doubt } : o)),
+    ...unsettled.filter(o => o.possible),
+  ]
+}
+
 /** toCheck: in the plan but doubtful, least certain first. possible: suggestions, likeliest first. */
 export function doubtful(openings) {
   const all = openings.filter(o => o.doubt)

@@ -46,10 +46,10 @@ C_ROOM = (255, 0, 200)      # magenta  — room polygon
 
 
 def discover_images(filters=None):
-    """Every floor-plan image in the repo root + tests/fixtures."""
+    """Every floor-plan image in sample_plans/ + tests/fixtures."""
     paths = []
     for ext in IMAGE_EXTS:
-        paths += glob.glob(os.path.join(ROOT_DIR, f"*{ext}"))
+        paths += glob.glob(os.path.join(ROOT_DIR, "sample_plans", f"*{ext}"))
         paths += glob.glob(os.path.join(BACKEND_DIR, "tests", "fixtures", f"*{ext}"))
     paths = sorted(set(paths))
     if filters:

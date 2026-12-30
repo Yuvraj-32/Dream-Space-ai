@@ -24,16 +24,10 @@ cd backend && python -m venv venv
 venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-Then run both servers (from the project root):
-
-```bat
-start_servers.bat
-```
+Then start everything from the project root (Mac: `python3 start.py`, Windows:
+`python start.py`). Stop it with Ctrl + C.
 
 Backend → http://localhost:8001, Frontend → http://localhost:5173.
-
-> The `.bat` scripts are location-independent and launch uvicorn via
-> `python -m uvicorn`, so they keep working if you move the project.
 
 ## Optional: ML engine (accurate detection + measurements)
 
@@ -92,7 +86,8 @@ the scale-calibration guard.
 ## Tuning detection
 
 `eval_detect.py` is the exploratory harness — it runs an engine over every plan
-in the repo root plus `tests/fixtures/`, and writes an annotated overlay PNG
+in `sample_plans/` (git-ignored: put your own plans there) plus
+`tests/fixtures/`, and writes an annotated overlay PNG
 and the raw JSON per image to `backend/eval_out/` (git-ignored):
 
 ```bash

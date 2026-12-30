@@ -32,6 +32,10 @@ frontend/.vite/
 # are ignored. A missing map degrades to a scalar material, never a crash.
 frontend/public/textures/**/*.jpg
 
+# ── Logo skill reference library (13 MB, other companies' trademarks) ──
+# Restore steps: .claude/skills/logo-design/UPSTREAM.md
+.claude/skills/logo-design/assets/library/
+
 # ── Large media / scratch ───────────────────────────────
 *.mp4
 stderr.txt
@@ -47,3 +51,12 @@ Thumbs.db
 # ── Nested clones / installers / scratch downloads ──────
 Dream-Space-ai-Disha/
 *.exe
+
+# private documents (reports, proposals, bills): never upload these
+project-docs/
+
+# floor plans for trying out detection: kept on each computer, not in the repo
+sample_plans/
+
+# private settings (database password, secret keys)
+backend/.env

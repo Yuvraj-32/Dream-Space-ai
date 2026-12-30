@@ -8,7 +8,7 @@
 > `App.jsx`. The notes below are the original plan, kept for context.
 
 Concrete plan to replace the classical CV room detector with a learned
-segmentation model, as anticipated in `final_instructions.md` Phase 1
+segmentation model, as anticipated in the first dev plan
 ("upgrade to a fine-tuned model on **CubiCasa5k** later").
 
 ## Why

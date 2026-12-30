@@ -1,8 +1,9 @@
 fastapi
 uvicorn[standard]
 python-multipart
-opencv-python-headless
+opencv-python-headless>=4.10,<4.14   # 4.14 and 5.0 break the classical detector (finds 0 rooms on some plans)
 numpy
 scikit-image
 scipy
 ezdxf
+psycopg[binary]>=3.2,<4      # database updates (migrate.py)
