@@ -1,0 +1,23 @@
+# The backend image is built from the repository root (see backend/Dockerfile).
+# Leave everything out, then let in only the two folders the server needs.
+*
+!backend
+!cad update folder
+cad update folder/*
+!cad update folder/backend
+
+# never in an image: passwords, people's uploaded plans, local installs
+**/.env
+**/.env.*
+backend/uploads
+backend/venv
+backend/.venv
+backend/eval_out
+backend/ml/CubiCasa5k
+backend/ml/weights
+backend/tests
+cad update folder/backend/cad/tests
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.DS_Store

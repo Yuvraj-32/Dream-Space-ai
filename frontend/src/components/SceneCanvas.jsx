@@ -1,6 +1,6 @@
 import { memo, useRef, useState, useEffect, useMemo } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { OrbitControls, Grid, Html, PointerLockControls, ContactShadows } from '@react-three/drei'
+import { OrbitControls, Grid, PointerLockControls, ContactShadows } from '@react-three/drei'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 
@@ -131,11 +131,6 @@ function PlaceholderBuilding() {
       </mesh>
     </group>
   )
-}
-
-/* ─── Floating label above box ────────────────────────────── */
-function SceneLabel({ text }) {
-  return <Html position={[0, 3.2, 0]} center zIndexRange={[5, 0]}><div className="scene-label">{text}</div></Html>
 }
 
 /* ─── Animated ground grid ring ───────────────────────────── */
@@ -1397,6 +1392,14 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
         />
       )}
 
+      {/* Label over the placeholder building. A plain element, not drei's <Html>: that one
+          throws a React removeChild error when the real building replaces the placeholder. */}
+      {!confirmedLayout && (
+        <div className="scene-label">
+          {uploadData ? 'Confirm the layout in Edit to build the 3D model' : 'Upload a floor plan to begin'}
+        </div>
+      )}
+
       {/* 3D Scene */}
       <Canvas
         shadows={{ type: THREE.PCFSoftShadowMap }}
@@ -1547,13 +1550,6 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
           <group>
             <PlaceholderBuilding />
             <GroundGlow />
-            <SceneLabel
-              text={
-                uploadData
-                  ? 'Confirm the layout in Edit to build the 3D model'
-                  : 'Upload a floor plan to begin'
-              }
-            />
           </group>
         )}
 

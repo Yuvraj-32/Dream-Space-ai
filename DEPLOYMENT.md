@@ -12,11 +12,17 @@ app on most free web-service tiers — see "Why these platforms" below.
 > treat the specifics here as a starting point and check the platform's own
 > current pricing page before investing setup time.
 
-This is a **demo/prototype deployment**: no auth, no persistence, no upload
-limits, CORS wide open (`allow_origins=["*"]`). That's a deliberate choice
-for showing the project to people, not a production posture. See "Known
+Accounts and saved projects live in a third piece, **Supabase**, which the
+website talks to directly (step 2).
+
+This is a **demo/prototype deployment**: people sign in on the website, but the
+backend itself has no login and no limit on image uploads. That's a deliberate
+choice for showing the project to people, not a production posture. See "Known
 limitations" at the end for what a hardened deployment
 would additionally need.
+
+> **Before you start:** the server and Vercel both take the code from the `main`
+> branch on GitHub. Merge and push your work there first.
 
 ## 1. Backend — Oracle Cloud Always Free VM
 
@@ -73,19 +79,32 @@ sudo systemctl enable --now docker
 sudo usermod -aG docker $USER && newgrp docker
 
 git clone https://github.com/Yuvraj-32/Dream-Space-ai.git
-cd Dream-Space-ai/backend
+cd Dream-Space-ai
 ```
 
 ### 1d. Build and run the backend
 
 ```bash
-docker build -t dreamspace-backend .   # 10–20 min: torch, CubiCasa5k clone,
-                                        # 209MB weights, EasyOCR pre-warm.
-                                        # Run in the foreground so you see
-                                        # any failure immediately.
+# Run this in the main project folder, not in backend/ (the AutoCAD code is outside it).
+# Slow the first time: it compiles the .dwg converter and downloads torch,
+# CubiCasa5k, its 209MB weights and EasyOCR's models. Run it in the foreground
+# so you see any failure immediately.
+docker build -f backend/Dockerfile -t dreamspace-backend .
 
 # Bind to localhost only — Caddy (not the container) faces the internet.
 docker run -d --name dreamspace --restart unless-stopped \
+  -p 127.0.0.1:8001:7860 dreamspace-backend
+```
+
+Check AutoCAD support: `curl http://localhost:8001/cad/health` should say
+`"dwg2dxf":true`.
+
+Once the website has its address (step 2), let only that website use the server:
+
+```bash
+docker rm -f dreamspace
+docker run -d --name dreamspace --restart unless-stopped \
+  -e DREAMSPACE_ALLOWED_ORIGINS=https://<project>.vercel.app \
   -p 127.0.0.1:8001:7860 dreamspace-backend
 ```
 
@@ -121,10 +140,23 @@ IP) is your backend URL — use it as `VITE_API_BASE` in step 2.
 2. Set:
    - **Root Directory:** `frontend`
    - **Framework Preset:** Vite (auto-detected)
-3. Add an environment variable before deploying:
+   - Leave **Include source files outside of the Root Directory** switched on:
+     the AutoCAD screens are in `cad update folder/frontend`.
+   - Leave the build command alone. `frontend/vercel.json` sets it, so that the
+     wall and floor textures (not kept in git) are downloaded before the build.
+3. Add these environment variables before deploying:
    - `VITE_API_BASE` = your backend URL from step 1e (no trailing slash)
+   - `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` = from Supabase >
+     Connect. Without them the site runs with no accounts and saves nothing.
+     Never put the secret key (`sb_secret_...`) or database password here.
 4. Deploy. Vercel gives you a `https://<project>.vercel.app` URL — that's
    your shareable link.
+5. In Supabase > Authentication > URL Configuration, set **Site URL** to that
+   address and add `https://<project>.vercel.app/**` to **Redirect URLs**.
+   Otherwise the links in sign-up and password emails won't come back to the site.
+6. If the live site uses a different Supabase project from the one you develop
+   with, set up its database first: put that project's address in `DATABASE_URL`
+   and run `python backend/migrate.py`.
 
 To change the backend URL later: Project → Settings → Environment Variables
 → edit `VITE_API_BASE` → **Redeploy** (env vars are baked in at build time
@@ -163,15 +195,15 @@ Vercel for the frontend has no real tradeoff either way; any static host
 
 | Limitation | Why it's fine for a demo | What production would need |
 |---|---|---|
-| No persistence | Uploads/results live only for the browser session | A real database + object storage |
-| No auth | Anyone with the link can use it | Login + rate limiting |
-| CORS wide open | Simplifies the demo setup | Restrict to your frontend's exact domain |
-| No upload size limit | Sample plans are all small | A size cap, to control compute cost |
+| Backend has no login | Only the website's sign-in stands in front of it; someone who knows the backend address can still call it | Check the Supabase sign-in on the backend + rate limiting |
+| One plan is read at a time | Keeps memory use safe; others wait their turn, and the rest of the site keeps working | More servers, or a job queue |
+| Uploads stay on the server | Lost when the container is replaced; saved projects are in Supabase and are not affected | Delete uploads on a schedule |
+| No image upload size limit | Plans are usually small (AutoCAD files are limited to 50 MB) | A size cap, to control compute cost |
 | Manual server ops | Fine for a single demo VM | Managed hosting / auto-scaling |
 
 I have not built/run `backend/Dockerfile` end-to-end in this environment
-(no Docker available here) — each step inside it (pip installs, the
-CubiCasa5k clone, the exact weights URL) was individually verified working
-during local setup, but the full image build itself gets its first real
+(no Docker available here). The download addresses, the converter's build
+steps (on a Mac) and starting the app from only the files the image copies were
+checked separately, but the full image build itself gets its first real
 test in step 1d above. If it fails, the build output printed to your
 terminal will show exactly which step broke — send it here and I'll fix it.

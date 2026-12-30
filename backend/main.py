@@ -14,9 +14,14 @@ from claude_check import create_claude_router  # noqa: E402
 
 app = FastAPI(title="DreamSpace AI Backend", version="0.3.0")
 
+# Websites whose pages may call this server, comma-separated, e.g.
+# DREAMSPACE_ALLOWED_ORIGINS=https://dreamspace.vercel.app  (unset: any website, for local use)
+ALLOWED_ORIGINS = [o.strip().rstrip("/") for o in
+                   os.environ.get("DREAMSPACE_ALLOWED_ORIGINS", "").split(",") if o.strip()] or ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -95,7 +100,17 @@ def _is_cad(path: str) -> bool:
     return os.path.splitext(path)[-1].lower() in CAD_EXTS
 
 
+# Image detection uses every CPU core and 1-2 GB of memory, and the models are shared, so
+# plans are read one at a time; others wait here without holding up the rest of the server.
+_detect_lock = threading.Lock()
+
+
 def run_detection(image_path: str, engine: str = "classical", measure: bool = False) -> dict:
+    with _detect_lock:
+        return _run_detection(image_path, engine, measure)
+
+
+def _run_detection(image_path: str, engine: str, measure: bool) -> dict:
     """Dispatch to the requested detection engine.
 
     engine:
@@ -183,8 +198,11 @@ def health_check():
     return {"status": "ok", "service": "DreamSpace AI", "version": "0.4.0"}
 
 
+# The routes below are plain `def` on purpose: FastAPI then runs them in worker threads, so
+# the server keeps answering everyone else while a plan is being read. With `async def`, one
+# 30 s detection froze every other request.
 @app.post("/upload")
-async def upload_floor_plan(file: UploadFile = File(...)):
+def upload_floor_plan(file: UploadFile = File(...)):
     """Accept a floor plan image or CAD drawing, save with a safe UUID filename."""
     original_name = file.filename or "upload.jpg"
     ext = os.path.splitext(original_name)[-1].lower()
@@ -222,7 +240,7 @@ async def upload_floor_plan(file: UploadFile = File(...)):
 
 
 @app.post("/detect/{filename}")
-async def detect_walls(filename: str, engine: str = "classical", measure: bool = False):
+def detect_walls(filename: str, engine: str = "classical", measure: bool = False):
     """Run the detection pipeline on an uploaded image.
 
     Query params:
@@ -253,8 +271,8 @@ async def detect_walls(filename: str, engine: str = "classical", measure: bool =
 
 
 @app.post("/upload-and-detect")
-async def upload_and_detect(file: UploadFile = File(...), engine: str = "classical",
-                            measure: bool = False):
+def upload_and_detect(file: UploadFile = File(...), engine: str = "classical",
+                      measure: bool = False):
     """Single round-trip: upload + detect. Query params `engine`/`measure` as above."""
     original_name = file.filename or "upload.jpg"
     ext = os.path.splitext(original_name)[-1].lower()
