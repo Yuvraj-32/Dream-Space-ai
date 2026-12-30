@@ -219,7 +219,8 @@ export default function FloorPlanEditor({ imageUrl, detection, planSource, onCon
       // Guard against firing after unmount
       if (!containerRef.current) return
       const { width, height } = containerRef.current.getBoundingClientRect()
-      setStageSz({ w: width, h: height })
+      // Hidden behind another tab it has no size; drawing a faded suggestion at size 0 would crash the page.
+      if (width && height) setStageSz({ w: width, h: height })
     })
     obs.observe(el)
     return () => obs.disconnect()
