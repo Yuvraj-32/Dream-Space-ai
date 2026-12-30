@@ -444,7 +444,7 @@ Rough total: **~10–14 working days**.
   single-line walls, walls in blocks, door blocks, arc doors, text labels, unitless file,
   two side-by-side plans, title block.
 - **Integration:** the sample DWGs above (skipped automatically if LibreDWG isn't installed).
-- **Regression:** existing image tests (`backend/tests`, `e2e_test.py`) plus the three
+- **Regression:** existing image tests (`backend/tests`) plus the three
   diagnostic images (`3br_cad.jpg`, `sample_clean_cad_2bhk.jpg`, `KrupalBachpan_Plan_2bhk.jpg`)
   must produce the same walls/rooms as before.
 - **Browser check:** full upload → review → editor → 3D run for one DWG and one JPG.

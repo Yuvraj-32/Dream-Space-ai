@@ -14,8 +14,8 @@ app on most free web-service tiers — see "Why these platforms" below.
 
 This is a **demo/prototype deployment**: no auth, no persistence, no upload
 limits, CORS wide open (`allow_origins=["*"]`). That's a deliberate choice
-for showing the project to people, not a production posture — see
-`DreamSpace_AI_Project_Documentation.docx` for what a hardened deployment
+for showing the project to people, not a production posture. See "Known
+limitations" at the end for what a hardened deployment
 would additionally need.
 
 ## 1. Backend — Oracle Cloud Always Free VM
@@ -146,8 +146,8 @@ Vercel for the frontend has no real tradeoff either way; any static host
 
 ## Verifying the deploy
 
-1. Open the Vercel URL, upload one of the sample floor plans from the repo
-   root (e.g. `3br_cad.jpg` or `house-floor-plan-768x576.webp`).
+1. Open the Vercel URL, upload a floor plan of your own, or
+   `backend/tests/fixtures/3br_cad.jpg`.
 2. Detection takes ~27–60s (the app's normal CPU inference time — see
    `README.md`; this is not a bug). No cold-start penalty on this setup
    since the VM is always on.
