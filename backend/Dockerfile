@@ -64,6 +64,8 @@ RUN python -c "import easyocr, fast_text; assert fast_text.speed_up(easyocr.Read
 
 # Stop the build here, not the live server, if the app cannot start.
 RUN DREAMSPACE_PRELOAD=0 python -c "import main"
+# The same for the AI model: without it the app still answers, but reads plans less well.
+RUN python -c "import ml_detector; ml_detector.load_ml_model()"
 
 # Uploaded plans are deleted this many hours after their last use (uploads_cleanup.py).
 ENV DREAMSPACE_DELETE_UPLOADS_AFTER_HOURS=1

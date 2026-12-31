@@ -8,8 +8,8 @@
 # requirements.txt. Weights (~209MB) are downloaded separately into
 # backend/ml/weights/ — see ML_UPGRADE_PLAN.md. The classical engine needs
 # none of this; it stays the zero-dependency default.
-torch
-torchvision
+torch==2.15.0  # 2.16 refuses CubiCasa's older model file, and the AI engine then silently falls back
+torchvision==0.29.2
 gdown          # one-time weights download from Google Drive
 easyocr        # reads dimension labels for real-world measurements (?measure=true)
 onnxruntime    # finds the labels 2-4x faster (fast_text.py); without it, EasyOCR does it alone
