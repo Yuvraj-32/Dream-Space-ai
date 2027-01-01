@@ -39,6 +39,12 @@ def _get_reader():
 _FEET_RE = re.compile(r"(\d+)\s*'\s*(?:-?\s*(\d+)\s*\"?)?")
 
 
+# A room size in metres (3.72 x 4.43) or millimetres (3720 x 4430), with nothing else beside it but a unit
+_METRIC_RE = re.compile(r"^\s*(\d{1,2}[.,]\d{1,2}|\d{3,5})\s*m{0,2}\s*[xX×]\s*(\d{1,2}[.,]\d{1,2}|\d{3,5})\s*m{0,2}\s*$")
+# 7-3"  — feet and inches without the foot mark
+_BARE_RE = re.compile(r"^\s*(\d{1,2})\s*-\s*(\d{1,2})\s*\"?\s*$")
+
+
 def _parse_feet(part: str) -> Optional[float]:
     """'12\'-8\"' → 12.667 ft, '40\'' → 40.0. None if no feet value."""
     m = _FEET_RE.search(part)
@@ -51,9 +57,19 @@ def _parse_feet(part: str) -> Optional[float]:
 
 def _parse_dim_token(text: str) -> list[float]:
     """Parse a dimension label into 1 (single) or 2 (WxH pair) feet values."""
+    metric = _METRIC_RE.match(text)
+    if metric:
+        metres = [float(v.replace(",", ".")) for v in metric.groups()]
+        metres = [v / 1000 if "." not in t and "," not in t else v for v, t in zip(metres, metric.groups())]
+        return [round(v / _M_PER_FT, 3) for v in metres] if all(0.5 <= v <= 30 for v in metres) else []
     parts = re.split(r"[xX]", text)
-    vals = [v for v in (_parse_feet(p) for p in parts) if v is not None]
-    return vals
+    vals = [_parse_feet(p) for p in parts]
+    if len(vals) == 2 and vals.count(None) == 1:
+        # The reader often drops the small foot mark of one side: 7-3" X 10'-9"
+        bare = _BARE_RE.match(parts[vals.index(None)])
+        if bare and int(bare.group(2)) < 12:
+            vals[vals.index(None)] = round(int(bare.group(1)) + int(bare.group(2)) / 12.0, 3)
+    return [v for v in vals if v is not None]
 
 
 def read_text(image_path: str) -> list:
@@ -98,6 +114,7 @@ def _room_at(cx, cy, rooms):
 _MIN_SAMPLES = 2
 _MAX_DEVIATION = 0.35      # sample vs median, before it is discarded
 _MAX_SPREAD = 1.5          # surviving max/min ratio
+_SAME_SHAPE = 1.06         # a room's two sides against its label: closer than this, the outline is right
 
 
 def _room_samples(tokens, rooms) -> list[tuple[float, float]]:
@@ -123,7 +140,10 @@ def _room_samples(tokens, rooms) -> list[tuple[float, float]]:
             if not 1 / _MAX_SPREAD <= shape <= _MAX_SPREAD:
                 continue
             samples.append((ft_long / px_long, ft_short / px_short))
-    return samples
+    # Both sides say the same: the outline is that of the labelled room. Otherwise it
+    # takes in a stair or passage too, and is only used when there is nothing better.
+    exact = [s for s in samples if max(s) / min(s) <= _SAME_SHAPE]
+    return exact or samples
 
 
 def _calibrate(tokens, rooms, building_bbox) -> Optional[float]:

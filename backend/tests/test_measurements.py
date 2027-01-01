@@ -7,7 +7,7 @@ _calibrate return None rather than guess.
 """
 import pytest
 
-from measurements import _calibrate, estimate_scale_from_doors
+from measurements import _calibrate, _parse_dim_token, estimate_scale_from_doors
 
 
 def _result(doors_px, building_px=1500):
@@ -34,6 +34,21 @@ def _room(x, y, w, h):
     return {"bbox": {"x": x, "y": y, "w": w, "h": h}}
 
 
+@pytest.mark.parametrize("text, feet", [
+    ("12'-8\" x 10'-0\"", [12.667, 10.0]),
+    ("3.72 x 4.43", [12.205, 14.534]),
+    ("1,38X 1.29", [4.528, 4.232]),
+    ("3720 x 4430 mm", [12.205, 14.534]),
+    ("7-3\"X 10'-9\"", [7.25, 10.75]),               # the foot mark of one side was not read
+    ("7-30\"X 10'-9\"", [10.75]),                    # no such inches
+    ("7-3 x 10-9", []),                              # no mark at all: could be anything
+    ("121x224", []),                                 # a metric size that lost its points
+    ("45.5 x 60.2", []),                             # no room
+])
+def test_printed_sizes_are_read(text, feet):
+    assert _parse_dim_token(text) == pytest.approx(feet, abs=0.002)
+
+
 def test_agreeing_room_labels_calibrate():
     """Two room labels that agree → a scale close to the true one."""
     # 10ft over 100px and 20ft over 200px both mean 0.1 ft/px.
@@ -41,6 +56,16 @@ def test_agreeing_room_labels_calibrate():
     tokens = [
         _tok("10' x 10'", [10.0, 10.0], (50, 50), True),
         _tok("20' x 20'", [20.0, 20.0], (300, 100), True),
+    ]
+    assert _calibrate(tokens, rooms, (0, 0, 400, 200)) == pytest.approx(0.1)
+
+
+def test_a_room_of_exactly_the_printed_shape_counts_most():
+    """An outline that takes in the stairs too doesn't have its label's shape; the other room decides."""
+    rooms = [_room(0, 0, 100, 130), _room(200, 0, 100, 120)]
+    tokens = [
+        _tok("10' x 10'", [10.0, 10.0], (50, 50), True),
+        _tok("10' x 12'", [10.0, 12.0], (250, 50), True),
     ]
     assert _calibrate(tokens, rooms, (0, 0, 400, 200)) == pytest.approx(0.1)
 
