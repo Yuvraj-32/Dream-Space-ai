@@ -20,9 +20,10 @@ from .layers import ROLES, _name_role
 from .loader import NAME_TO_M
 from .doorways import find_doorways, place_doorways
 from .gaps import bridge_windows
-from .furniture import furniture_lines
+from .furniture import drop_rows, furniture_lines
 from .glazing import windows_in_walls
 from .leaves import drop_door_leaves, drop_leaf_walls, open_leaf_ends
+from .lifts import is_box, lift_doors
 from .openings import attach_indices, find_openings, is_door_name, is_window_name
 from .pipeline import INSPECT_VERSION, inspect_file, session_dir
 from .readerdoors import add_doors
@@ -175,7 +176,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         blk["arcs"] = [a + (hint_of[id(a)],) if hint_of[id(a)] is not None else a for a in blk["arcs"]]
     # Door leaf lines (hinge -> arc end, one radius long) are not wall faces.
     door_arcs = [a[:8] for a in loose_arcs] + [a[:8] for blk in door_blocks for a in blk["arcs"]]
-    wall_segs, leaves_dropped = drop_door_leaves(wall_segs, door_arcs)
+    wall_segs, leaves_dropped = drop_door_leaves(drop_rows(wall_segs), door_arcs)
     # Curved walls are read first and kept apart: the straight-wall rules would break them up.
     faces = curves.collect(records, [i for i in members if i not in furniture], roles, symbol_kind, to_m, mpu)
     bends = curves.find_curves(faces)
@@ -229,6 +230,8 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     # Doors and windows none of these rules could read: a small trained network looks at every line (linereader.py).
     walls, openings, read_doors, read_windows = _read_openings(records, members, layer_roles or {}, seg_m, arc_m, walls, openings)
     openings = windows_in_walls(walls, openings, wall_segs + opening_segs)     # after the reader, which also joins doubled walls
+    lift_doors([(*to_m(*records[i].bbox[:2]), *to_m(*records[i].bbox[2:])) for i in members if is_box(records[i])],
+               walls, openings, lambda o: in_outside_wall(o, walls))
     # No door drawn in any way: the sheet leaves them out, and its plain gaps are the doorways.
     walls, openings, _ = place_doorways(doorways, walls, openings)
     # fixtures/stair blobs/stubs out, open corners closed

@@ -3,9 +3,10 @@ from cad import curves
 from cad.clusters import _cut_apart, _stands_clear
 from cad.curves import Bend
 from cad.doorways import find_doorways, place_doorways
-from cad.furniture import furniture_lines
+from cad.furniture import drop_rows, furniture_lines
 from cad.gaps import bridge_windows
 from cad.glazing import windows_in_walls
+from cad.lifts import lift_doors
 from cad.loader import Insert, Rec
 from cad.tidy import drop_loose
 from cad.walls import _drop_beside, _drop_stairs, _drop_steps, pair_faces
@@ -230,6 +231,49 @@ def test_clothes_in_a_cupboard_are_furniture_with_their_box():
     clothes = [_line(0.1, 0.1 + k * 0.1, 0.5, 0.12 + k * 0.1) for k in range(12)]
     assert _furniture([_box(0, 0, 0.6, 1.5)] + clothes) == set(range(13))
     assert _furniture([_box(0, 0, 0.6, 1.5)]) == set()
+
+
+def _chair(x, y):
+    return [_box(x, y, 0.5, 0.45), _box(x + 0.06, y + 0.06, 0.38, 0.3)]
+
+
+def test_a_box_with_chairs_tucked_under_it_is_a_table():
+    table = [_box(0, 0, 1.5, 0.9), _box(0.1, 0.1, 1.3, 0.7)]
+    chairs = _chair(0.2, 0.7) + _chair(0.9, 0.7) + _chair(0.2, -0.25) + _chair(0.9, -0.25)
+    assert _furniture(table + chairs, (2, 4), (4, 6), (6, 8), (8, 10)) == set(range(10))
+    beside = _chair(0.2, 0.95) + _chair(0.9, 0.95) + _chair(0.2, -0.5) + _chair(0.9, -0.5)       # outside a shaft
+    assert _furniture(table + beside, (2, 4), (4, 6), (6, 8), (8, 10)) == set(range(2, 10))
+
+
+def test_inner_lines_of_wide_steps_are_not_walls():
+    steps = [(0, 0.12 * k, 5, 0.12 * k) for k in range(12)]
+    wall = [(0, 3, 5, 3), (0, 3.2, 5, 3.2)]
+    assert drop_rows(steps + wall) == [steps[0], steps[-1]] + wall
+    assert drop_rows(steps[:5] + wall) == steps[:5] + wall                                # one wall with many lines
+    treads = [(0, 0.27 * k, 2.5, 0.27 * k) for k in range(12)]
+    assert drop_rows(treads) == treads                                                    # left to the stair rule
+
+
+def test_a_gate_track_is_not_a_wall():
+    wall = [(0, 3, 6, 3), (0, 3.2, 6, 3.2)]
+    assert drop_rows([(0, 0.01 * k, 6, 0.01 * k) for k in range(10)] + wall) == wall
+
+
+SHAFT = [(0, 0, 2, 0, 0.1), (2, 0, 2, 2, 0.1), (2, 2, 0, 2, 0.1), (0, 2, 0, 0, 0.1)]
+CAR = [(0.15, 0.2, 1.7, 1.8), (0.18, 0.23, 1.67, 1.77)]
+
+
+def _lift(boxes=CAR, walls=SHAFT, outside=False):
+    o = {"type": "window", "x": 0, "y": 1, "width": 0.9}
+    lift_doors(boxes, walls, [o], lambda _: outside)
+    return o["type"]
+
+
+def test_glass_before_a_lift_car_is_its_door():
+    assert _lift() == "door"
+    assert _lift(outside=True) == "window"
+    assert _lift(boxes=CAR[:1]) == "window"                       # one outline: a tray, a rug
+    assert _lift(walls=SHAFT[3:]) == "window"                     # a table under a window
 
 
 def test_small_pieces_standing_alone_are_dropped():
