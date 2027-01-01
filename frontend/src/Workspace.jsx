@@ -87,7 +87,7 @@ export default function Workspace() {
       {problem && <p className="ws-problem" role="alert">{problem} {!projects && <button onClick={() => { setProblem(''); refresh() }}>Try again</button>}</p>}
       {busy || (!projects && !problem) ? <p className="ws-loading" role="status">{busy || 'Loading your projects…'}</p>
         : active.length > 1 ? <Many projects={active} places={places} onOpen={open} onAsk={(kind, project) => setAsk({ kind, project })} onNew={pick} />
-        : active.length ? <Mine project={active[0]} room={room} onOpen={() => open(active[0].id)} onAsk={(kind) => setAsk({ kind, project: active[0] })} onPick={pick} />
+        : active.length ? <Mine project={active[0]} places={places} room={room} onOpen={() => open(active[0].id)} onAsk={(kind) => setAsk({ kind, project: active[0] })} onPick={pick} />
         : projects && (room ? <First onFile={begin} onPick={pick} places={places} /> : <AllUsed places={places} />)}
       {!busy && binned.length > 0 && (
         <section className="ws-bin">
@@ -169,13 +169,14 @@ function Many({ projects, places, onOpen, onAsk, onNew }) {
   )
 }
 
-function Mine({ project, room, onOpen, onAsk, onPick }) {
+function Mine({ project, places, room, onOpen, onAsk, onPick }) {
   return (
     <main className="ws-mine">
       <Cover project={project} onOpen={onOpen} mark={90} />
       <div>
         <h1>{project.name}</h1>
         <p>{about(project)}</p>
+        <p>{places.used} of {places.limit} projects used. {!room && <>{MORE} if you need more.</>}</p>
         {!project.cover && <p>Confirm the layout and open the 3D view to give this project a picture.</p>}
         <div className="ws-do"><button className="ws-btn" onClick={onOpen}>Open project</button>{room && <button className="ws-btn line" onClick={onPick}>New project</button>}</div>
         <p className="ws-quiet"><button onClick={() => onAsk('rename')}>Rename</button><button onClick={() => onAsk('delete')}>Delete</button></p>
