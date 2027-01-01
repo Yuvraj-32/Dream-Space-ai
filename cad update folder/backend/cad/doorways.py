@@ -40,7 +40,7 @@ def _gaps(walls, segs=()):
         a, b = walls[i], walls[j]
         if WIDTH[0] <= length <= WIDTH[1]:
             p, q = (a[0:2] if ei == 0 else a[2:4]), (b[0:2] if ej == 0 else b[2:4])
-            out.append((p, q, max(a[4], b[4]), False))
+            out.append((p, q, min(a[4], b[4]), False))      # a worktop or a rug can make one side look thicker
     # Real walls first: a line in front of one (a handrail, a worktop) must not cut its doorway short.
     for sides, i, a in [(walls, i, a) for i, a in enumerate(walls)] + [(lines, None, a) for a in walls]:
         L = math.hypot(a[2] - a[0], a[3] - a[1])

@@ -3,10 +3,12 @@ from cad import curves
 from cad.clusters import _cut_apart, _stands_clear
 from cad.curves import Bend
 from cad.doorways import find_doorways, place_doorways
+from cad.furniture import furniture_lines
+from cad.gaps import bridge_windows
 from cad.glazing import windows_in_walls
-from cad.loader import Rec
+from cad.loader import Insert, Rec
 from cad.tidy import drop_loose
-from cad.walls import _drop_steps, pair_faces
+from cad.walls import _drop_beside, _drop_stairs, _drop_steps, pair_faces
 from cad.windowsigns import in_outside_wall
 
 T = 0.2
@@ -163,6 +165,71 @@ def test_wide_entrance_steps_are_no_walls():
 def test_walls_of_rooms_in_a_row_are_no_steps():
     walls = [(0, k * 1.2, 4, k * 1.2, T) for k in range(6)]
     assert _drop_steps(walls) == walls
+
+
+def test_a_window_with_a_sink_in_front_is_no_flight_of_stairs():
+    pieces = [(4, 0, 4.5, 0, 0.23), (2.5, 0.06, 4, 0.06, 0.11), (3, 0.16, 3.6, 0.16, 0.08), (3, 0.5, 3.6, 0.5, 0.08),
+              (2, 0.7, 4.5, 0.7, 0.08)]
+    assert _drop_stairs(pieces, each=True) == pieces
+
+
+def test_a_flight_of_stairs_is_dropped():
+    treads = [(0, k * 0.27, 1.2, k * 0.27, 0.27) for k in range(6)]
+    assert _drop_stairs(treads, each=True) == []
+
+
+GAP = [(0, 0, 2, 0, T), (3, 0, 5, 0, T)]
+FACES = [(0, -0.1, 2, -0.1), (0, 0.1, 2, 0.1), (3, -0.1, 5, -0.1), (3, 0.1, 5, 0.1)]
+
+
+def test_a_threshold_drawn_twice_is_no_window():
+    assert bridge_windows(GAP, FACES + [(2, 0.1, 3, 0.1)] * 2)[1] == []
+
+
+def test_the_strip_between_a_wall_and_a_sink_is_no_wall():
+    wall = (0, 0, 5, 0, 0.23)
+    assert _drop_beside([wall, (2, 0.155, 2.6, 0.155, 0.08)]) == [wall]
+    apart = [wall, (2, 0.6, 2.6, 0.6, 0.08)]
+    assert _drop_beside(apart) == apart
+
+
+def test_a_gap_filled_by_another_wall_gets_no_window():
+    glass = [(2, 0.1, 3, 0.1), (2, 0, 3, 0), (2, -0.1, 3, -0.1)]
+    assert bridge_windows(GAP + [(0, 0.05, 5, 0.05, T)], FACES + glass)[1] == []
+
+
+def test_a_gap_with_glass_is_a_window():
+    assert len(bridge_windows(GAP, FACES + [(2, 0.1, 3, 0.1), (2, 0, 3, 0), (2, -0.1, 3, -0.1)])[1]) == 1
+
+
+def _box(x, y, w, h, kind="LWPOLYLINE"):
+    segs = [(x, y, x + w, y), (x + w, y, x + w, y + h), (x + w, y + h, x, y + h), (x, y + h, x, y)]
+    return Rec("WALL", kind, None, (x, y, x + w, y + h), segs=segs)
+
+
+def _furniture(records, *blocks, taken=()):
+    return furniture_lines(records, range(len(records)), [Insert("b", "WALL", 0, a, b) for a, b in blocks], set(taken), 1.0)
+
+
+def test_a_sink_block_on_the_wall_layer_is_furniture():
+    sink = [_box(1, 1, 0.5, 0.5), _box(1.06, 1.06, 0.38, 0.38)]
+    assert _furniture(sink, (0, 2)) == {0, 1}
+    assert _furniture(sink, (0, 2), taken=[0]) == set()           # part of a door or window symbol
+
+
+def test_a_column_block_with_a_cross_stays():
+    column = [_box(1, 1, 0.3, 0.6), _line(1, 1, 1.3, 1.6), _line(1, 1.6, 1.3, 1)]
+    assert _furniture(column, (0, 3)) == set()
+
+
+def test_a_house_in_one_block_stays():
+    assert _furniture(_floor(0, 0), (0, 44)) == set()
+
+
+def test_clothes_in_a_cupboard_are_furniture_with_their_box():
+    clothes = [_line(0.1, 0.1 + k * 0.1, 0.5, 0.12 + k * 0.1) for k in range(12)]
+    assert _furniture([_box(0, 0, 0.6, 1.5)] + clothes) == set(range(13))
+    assert _furniture([_box(0, 0, 0.6, 1.5)]) == set()
 
 
 def test_small_pieces_standing_alone_are_dropped():

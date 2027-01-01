@@ -55,7 +55,7 @@ def _evidence(gap_a, gap_b, thickness, segs):
     L = math.hypot(bx - ax, by - ay)
     ux, uy = (bx - ax) / L, (by - ay) / L
     nx, ny = -uy, ux
-    spans = []
+    spans, places = [], set()
     for s in segs:
         dx, dy = s[2] - s[0], s[3] - s[1]
         sl = math.hypot(dx, dy)
@@ -67,8 +67,9 @@ def _evidence(gap_a, gap_b, thickness, segs):
         t1 = (s[0] - ax) * ux + (s[1] - ay) * uy
         t2 = (s[2] - ax) * ux + (s[3] - ay) * uy
         lo, hi = max(0.0, min(t1, t2)), min(L, max(t1, t2))
-        if hi > lo:
+        if hi - lo > 0.02:                    # the wall's own faces end at the gap: touching it is nothing
             spans.append((lo, hi))
+            places.add(round(off / 0.02))
     spans.sort()
     covered, end = 0.0, 0.0
     for lo, hi in spans:
@@ -76,7 +77,18 @@ def _evidence(gap_a, gap_b, thickness, segs):
         if hi > lo:
             covered += hi - lo
             end = hi
-    return covered / L, len(spans)
+    # One line, even drawn twice or in pieces, is the threshold of a doorway.
+    return covered / L, len(spans) if len(places) > 1 else min(1, len(spans))
+
+
+def _fills(w, pa, pb):
+    """Does this wall run through the whole gap? Then there is none: a wall found twice has such gaps."""
+    L, ux, uy = _frame(w)
+    for x, y in (pa, pb):
+        along, off = (x - w[0]) * ux + (y - w[1]) * uy, -(x - w[0]) * uy + (y - w[1]) * ux
+        if not -0.02 <= along <= L + 0.02 or abs(off) > w[4] / 2 + 0.01:
+            return False
+    return True
 
 
 def window_gaps(walls, evidence_segs, taken_points=()):
@@ -91,6 +103,8 @@ def window_gaps(walls, evidence_segs, taken_points=()):
         pb = (b[0], b[1]) if ej == 0 else (b[2], b[3])
         centre = ((pa[0] + pb[0]) / 2.0, (pa[1] + pb[1]) / 2.0)
         if any(math.hypot(centre[0] - tx, centre[1] - ty) < length / 2.0 for tx, ty in taken_points):
+            continue
+        if any(_fills(w, pa, pb) for w in walls):
             continue
         cover, n = _evidence(pa, pb, max(a[4], b[4]), evidence_segs)
         found.append((i, ei, j, ej, centre, length, cover, n))

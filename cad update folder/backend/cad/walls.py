@@ -449,7 +449,26 @@ def _drop_slanted(walls):
             or all(any(meets(x, y, v) for v in solid) for x, y in ((w[0], w[1]), (w[2], w[3])))]
 
 
-STEPS_MIN, STEPS_MAX_GAP = 4, 0.45     # wide steps: this many "walls" in a row, this close together
+def _drop_beside(walls):
+    """Short thin pieces sharing a face with a thicker wall: the strip between the wall and the sink, the hob or the
+    shelf standing against it."""
+    def beside(b, lb):
+        for a in walls:
+            la = _Line(*a[:4])
+            if a[4] < 1.5 * b[4] or la.L <= lb.L or _angle_diff(la.theta, lb.theta) > ANGLE_TOL_DEG:
+                continue
+            off = abs(((b[0] + b[2]) / 2 - a[0]) * la.nx + ((b[1] + b[3]) / 2 - a[1]) * la.ny)
+            t1, t2 = sorted((b[k] - a[0]) * la.ux + (b[k + 1] - a[1]) * la.uy for k in (0, 2))
+            # A window's glass can pull the wall's middle a quarter of its thickness to the far side.
+            if -0.03 <= off - (a[4] + b[4]) / 2 <= 0.03 + a[4] / 4 and min(la.L, t2) - max(0.0, t1) >= 0.9 * lb.L:
+                return True
+        return False
+
+    lines = [(w, _Line(*w[:4])) for w in walls]
+    return [w for w, lw in lines if not (w[4] <= THIN_MAX_T and lw.L <= 1.5 and beside(w, lw))]
+
+
+STEPS_MIN, STEPS_MAX_GAP = 4, 0.45    # wide steps: this many "walls" in a row, this close together
 STEPS_DEPTH = (0.75, 5.0)              # m, from the first to the last; deeper is a hatched floor, outer walls included
 
 
@@ -509,10 +528,13 @@ def _drop_stairs(walls, max_len=1.8, min_chain=3, each=False):
                 continue
             t1 = (b[0] - a[0]) * la.ux + (b[1] - a[1]) * la.uy
             t2 = (b[2] - a[0]) * la.ux + (b[3] - a[1]) * la.uy
-            if min(la.L, max(t1, t2)) - max(0.0, min(t1, t2)) >= 0.5 * min(la.L, lines[j].L):
+            # Unmerged, the steps of a flight are all as long as each other; worktop, sink and wall are not.
+            needed = 0.7 * max(la.L, lines[j].L) if each else 0.5 * min(la.L, lines[j].L)
+            if min(la.L, max(t1, t2)) - max(0.0, min(t1, t2)) >= needed:
                 parent[root(i)] = root(j)
-    size, seen = {}, set()
+    size, seen, groups = {}, set(), {}
     for i in short:
+        groups.setdefault(root(i), []).append(i)
         if each:
             w = walls[i]
             at = (root(i), *(round(v / 0.05) for v in ((w[0] + w[2]) / 2, (w[1] + w[3]) / 2)))
@@ -520,7 +542,18 @@ def _drop_stairs(walls, max_len=1.8, min_chain=3, each=False):
                 continue
             seen.add(at)
         size[root(i)] = size.get(root(i), 0) + 1
-    stairs = {i for i in short if size[root(i)] >= min_chain}
+
+    def rungs(group):
+        """Pieces a tread apart. A window's glass and the sink in front of it lie much closer together."""
+        la = lines[group[0]]
+        count, last = 0, None
+        for o in sorted((walls[i][0] + walls[i][2]) / 2 * la.nx + (walls[i][1] + walls[i][3]) / 2 * la.ny for i in group):
+            if last is None or o - last >= 0.14:
+                count, last = count + 1, o
+        return count
+
+    stairs = {i for k, group in groups.items() if size[k] >= min_chain and (not each or rungs(group) >= min_chain)
+              for i in group}
     return [w for i, w in enumerate(walls) if i not in stairs]
 
 
@@ -545,6 +578,8 @@ def build_walls(segs, arcs):
     thin = thin_partitions(segs, walls) if mode == "double_line" else []
     if thin:
         walls = extend_to_junctions(walls + thin)
+    if mode == "double_line":
+        walls = _drop_beside(walls)
     return walls, {"mode": mode, "thin_partitions": len(thin), "pair_coverage": round(coverage, 2), "curved_pieces": len(curved),
                    "thickness_modes_m": [round(m, 3) for m in modes],
                    "pieces": pieces if mode == "double_line" else []}

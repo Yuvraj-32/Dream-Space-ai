@@ -20,6 +20,7 @@ from .layers import ROLES, _name_role
 from .loader import NAME_TO_M
 from .doorways import find_doorways, place_doorways
 from .gaps import bridge_windows
+from .furniture import furniture_lines
 from .glazing import windows_in_walls
 from .leaves import drop_door_leaves, drop_leaf_walls, open_leaf_ends
 from .openings import attach_indices, find_openings, is_door_name, is_window_name
@@ -125,6 +126,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         arcs = [arc_m(records[i].arc) for i in idxs if records[i].arc]
         (door_blocks if kind == "door" else window_blocks).append({"arcs": arcs, "points": pts})
 
+    furniture = furniture_lines(records, members, inserts, in_symbol, mpu)
     wall_segs, wall_arcs, window_segs, loose_arcs, texts, names = [], [], [], [], [], []
     all_segs = []  # every straight line, any layer: evidence for window gaps
     opening_segs = []  # lines on a door or window layer
@@ -156,7 +158,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
             opening_segs.extend(seg_m(s) for s in r.segs)
             if role == "window":
                 named_window_segs.extend(seg_m(s) for s in r.segs)
-        if role == "wall":
+        if role == "wall" and i not in furniture:
             if r.kind == "ARC":
                 wall_arcs.append(arc_m(r.arc))
             else:
@@ -175,7 +177,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     door_arcs = [a[:8] for a in loose_arcs] + [a[:8] for blk in door_blocks for a in blk["arcs"]]
     wall_segs, leaves_dropped = drop_door_leaves(wall_segs, door_arcs)
     # Curved walls are read first and kept apart: the straight-wall rules would break them up.
-    faces = curves.collect(records, members, roles, symbol_kind, to_m, mpu)
+    faces = curves.collect(records, [i for i in members if i not in furniture], roles, symbol_kind, to_m, mpu)
     bends = curves.find_curves(faces)
     walls, wall_info = build_walls(curves.unused_segments(wall_segs, faces), curves.unused_arcs(wall_arcs, faces))
     drawn = wall_info.pop("pieces")
