@@ -100,14 +100,9 @@ _MAX_DEVIATION = 0.35      # sample vs median, before it is discarded
 _MAX_SPREAD = 1.5          # surviving max/min ratio
 
 
-def _calibrate(tokens, rooms, building_bbox) -> Optional[float]:
-    """Feet-per-pixel from room-dim labels matched to room bboxes.
-
-    Returns None unless several samples agree — a lone OCR read (or two that
-    disagree) is noise, not a measurement. See _MIN_SAMPLES above.
-    """
-    samples = []       # feet-per-pixel estimates
-    pair_samples = 0   # from room labels — the trustworthy kind
+def _room_samples(tokens, rooms) -> list[tuple[float, float]]:
+    """Feet-per-pixel along the long and short side of every room with a usable size label."""
+    samples = []
     labels = {}        # room number -> the size labels printed in it
     for tok in tokens:
         room = _room_at(*tok["center"], rooms) if tok["is_pair"] else None
@@ -127,9 +122,18 @@ def _calibrate(tokens, rooms, building_bbox) -> Optional[float]:
             shape = (ft_long / ft_short) / (px_long / px_short)
             if not 1 / _MAX_SPREAD <= shape <= _MAX_SPREAD:
                 continue
-            samples.append(ft_long / px_long)
-            samples.append(ft_short / px_short)
-            pair_samples += 2
+            samples.append((ft_long / px_long, ft_short / px_short))
+    return samples
+
+
+def _calibrate(tokens, rooms, building_bbox) -> Optional[float]:
+    """Feet-per-pixel from room-dim labels matched to room bboxes.
+
+    Returns None unless several samples agree — a lone OCR read (or two that
+    disagree) is noise, not a measurement. See _MIN_SAMPLES above.
+    """
+    samples = [s for pair in _room_samples(tokens, rooms) for s in pair]
+    pair_samples = len(samples)   # from room labels — the trustworthy kind
 
     # Extra sample: an overall single dimension vs the building width. Only
     # ever corroborating evidence — on its own it cannot establish the scale,
@@ -240,6 +244,7 @@ def measure_floor_plan(result: dict, image_path: str) -> dict:
     result["stats"]["scale_ft_per_px"] = round(ft_per_px, 5) if ft_per_px else None
 
     if ft_per_px:
+        result["stats"]["scale_rooms"] = len(_room_samples(tokens, result.get("rooms", [])))
         apply_scale(result, ft_per_px)
         # Attach the OCR label whose text sits inside each room, if any.
         for room in result["rooms"]:

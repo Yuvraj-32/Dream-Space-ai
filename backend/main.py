@@ -155,6 +155,16 @@ def _run_detection(image_path: str, engine: str, measure: bool) -> dict:
             result.setdefault("stats", {})["measure_error"] = str(exc)
 
     text = result.pop("_text", None)
+    try:
+        from snap_openings import snap_openings
+        snap_openings(result, image_path)
+    except Exception as exc:                      # a bonus, never fatal
+        result.setdefault("stats", {})["snap_error"] = str(exc)
+    try:
+        from shutters import shuttered_windows
+        shuttered_windows(result, image_path)     # before the scale: it is checked against the doors
+    except Exception as exc:                      # a bonus, never fatal
+        result.setdefault("stats", {})["shutter_error"] = str(exc)
     _ensure_scale(result)
     try:
         from room_naming import open_balconies
@@ -175,6 +185,7 @@ def _run_detection(image_path: str, engine: str, measure: bool) -> dict:
 
 
 DOOR_CHECK = 1.6        # printed sizes and door widths may disagree by this factor
+ONE_ROOM_CHECK = 1.15   # the same, when the printed size of a single room says the plan is smaller
 
 
 def _ensure_scale(result: dict) -> None:
@@ -199,7 +210,10 @@ def _ensure_scale(result: dict) -> None:
             by_doors = estimate_scale_from_doors(result)
         except Exception:
             by_doors = None
-        if not by_doors or 1 / DOOR_CHECK <= printed / by_doors <= DOOR_CHECK:
+        # One labelled room is thin evidence: if its outline also takes in a stair or
+        # passage, the plan comes out too small, never too large.
+        lowest = 1 / ONE_ROOM_CHECK if stats.get("scale_rooms") == 1 else 1 / DOOR_CHECK
+        if not by_doors or lowest <= printed / by_doors <= DOOR_CHECK:
             return
 
     stats.setdefault("scale_ft_per_px", None)
