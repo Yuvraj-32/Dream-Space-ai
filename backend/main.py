@@ -154,7 +154,13 @@ def _run_detection(image_path: str, engine: str, measure: bool) -> dict:
         except Exception as exc:
             result.setdefault("stats", {})["measure_error"] = str(exc)
 
+    text = result.pop("_text", None)
     _ensure_scale(result)
+    try:
+        from room_naming import open_balconies
+        open_balconies(result, text)
+    except Exception as exc:                      # a bonus, never fatal
+        result["stats"]["balcony_error"] = str(exc)
 
     # Name each room (bedroom, kitchen, ...) from printed names, fixture
     # symbols and layout; see room_naming.py.
@@ -166,6 +172,9 @@ def _run_detection(image_path: str, engine: str, measure: bool) -> dict:
         for rm in result.get("rooms", []):
             rm.pop("evidence", None)
     return result
+
+
+DOOR_CHECK = 1.6        # printed sizes and door widths may disagree by this factor
 
 
 def _ensure_scale(result: dict) -> None:
@@ -180,9 +189,18 @@ def _ensure_scale(result: dict) -> None:
     callers can present an estimate differently from a measurement.
     """
     stats = result.setdefault("stats", {})
-    if stats.get("scale_ft_per_px"):
+    printed = stats.get("scale_ft_per_px")
+    if printed:
         stats["scale_source"] = "dimension_labels"
-        return
+        # Misread labels can agree with each other; the doors show it, as they
+        # would come out far too small or too large.
+        try:
+            from measurements import estimate_scale_from_doors
+            by_doors = estimate_scale_from_doors(result)
+        except Exception:
+            by_doors = None
+        if not by_doors or 1 / DOOR_CHECK <= printed / by_doors <= DOOR_CHECK:
+            return
 
     stats.setdefault("scale_ft_per_px", None)
     stats["scale_source"] = None

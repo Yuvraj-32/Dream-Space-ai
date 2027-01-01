@@ -107,6 +107,58 @@ def attach_printed_names(result: dict, raw: list) -> dict:
     return result
 
 
+_BALCONY_DOOR_FT = 4.0       # a balcony's glass door is at least this wide
+_BALCONY_DEPTH_FT = 9.0      # its name stands at most this far from that door
+_ASIDE_FT = {"window": 3.0, "door": 5.5}      # along the wall; an ordinary door may be at the balcony's end
+
+
+def open_balconies(result: dict, raw: list) -> dict:
+    """A balcony needs a way in. Its glass door is drawn much like a window, and
+    the model often calls it one: when no door leads to a printed balcony, the
+    widest window facing its name becomes the sliding door."""
+    ftpx = (result.get("stats") or {}).get("scale_ft_per_px")
+    if not ftpx:
+        return result
+    walls = {w["id"]: w for w in result.get("walls", [])}
+    for box, text, _conf in raw or []:
+        if match_name(text) != "balcony":
+            continue
+        x, y = sum(p[0] for p in box) / 4, sum(p[1] for p in box) / 4
+        facing = []
+        for o in result.get("openings", []):
+            w = walls.get(o.get("wall_id"))
+            if w is None:
+                continue
+            n = float(np.hypot(w["x2"] - w["x1"], w["y2"] - w["y1"])) or 1.0
+            ux, uy = (w["x2"] - w["x1"]) / n, (w["y2"] - w["y1"]) / n
+            away = abs(-(x - o["x"]) * uy + (y - o["y"]) * ux)
+            aside = abs((x - o["x"]) * ux + (y - o["y"]) * uy)
+            if away * ftpx <= _BALCONY_DEPTH_FT and aside <= max(o["width_px"], _ASIDE_FT[o["type"]] / ftpx) and not _wall_between(x, y, o, walls):
+                facing.append(o)
+        if any(o["type"] == "door" for o in facing):
+            continue
+        wide = [o for o in facing if o["width_px"] * ftpx >= _BALCONY_DOOR_FT]
+        if wide:
+            door = max(wide, key=lambda o: o["width_px"])
+            door.update(type="door", door_style="sliding", leaves=4 if door["width_px"] * ftpx > 9.2 else 2)
+    return result
+
+
+def _wall_between(x, y, o, walls) -> bool:
+    """Does another wall stand between this point and the opening?"""
+    def side(ax, ay, bx, by, px, py):
+        return (bx - ax) * (py - ay) - (by - ay) * (px - ax)
+    for w in walls.values():
+        if w["id"] == o.get("wall_id"):
+            continue
+        # Stop just short of the opening: pieces of its own wall end beside it.
+        ex, ey = x + (o["x"] - x) * 0.85, y + (o["y"] - y) * 0.85
+        a, b, c, d = w["x1"], w["y1"], w["x2"], w["y2"]
+        if side(x, y, ex, ey, a, b) * side(x, y, ex, ey, c, d) < 0 and side(a, b, c, d, x, y) * side(a, b, c, d, ex, ey) < 0:
+            return True
+    return False
+
+
 # ── geometry ────────────────────────────────────────────────────────────────
 def _ft_per_px(result) -> float:
     s = (result.get("stats") or {}).get("scale_ft_per_px")

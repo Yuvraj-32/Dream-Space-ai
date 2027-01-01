@@ -274,6 +274,7 @@ def _postprocess(prediction, nw, nh):
             "wall_type": wall_types[idx] if idx < len(wall_types) else "partition",
             "thickness": round(th, 2),
         })
+    walls = _drop_sheet_border(walls, nw, nh)
 
     # ── Rooms ────────────────────────────────────────────────────────
     # NOT from get_polygons: its rooms come from a rectangle grid spanned by
@@ -294,6 +295,59 @@ def _postprocess(prediction, nw, nh):
     openings = _openings_from_polygons(polygons, types, walls, nw, nh)
 
     return walls, rooms, openings
+
+
+_BORDER_SHARE = 0.03         # of the page: a sheet border keeps at least this far from the building
+_BORDER_MIN_WALLS = 4        # walls left inside it, or it is the building itself
+_BORDER_JOIN = 12            # px at working resolution: walls this close meet
+
+
+def _drop_sheet_border(walls, w, h):
+    """Remove the rectangle printed around the whole sheet, which the model
+    reads as four long walls with the building standing free inside them.
+
+    A house's own outer wall is never mistaken for it: rooms are built against
+    that wall, while nothing touches a sheet border."""
+    def box(ids):
+        xs = [walls[i][k] for i in ids for k in ("x1", "x2")]
+        ys = [walls[i][k] for i in ids for k in ("y1", "y2")]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    # Walls that meet, directly or through others, form one group.
+    left, groups = set(range(len(walls))), []
+    while left:
+        group, todo = set(), [left.pop()]
+        while todo:
+            i = todo.pop()
+            group.add(i)
+            a = walls[i]
+            near = {j for j in left if min(
+                *(_point_seg_dist(walls[j][f"x{e}"], walls[j][f"y{e}"], a["x1"], a["y1"], a["x2"], a["y2"]) for e in (1, 2)),
+                *(_point_seg_dist(a[f"x{e}"], a[f"y{e}"], walls[j]["x1"], walls[j]["y1"], walls[j]["x2"], walls[j]["y2"]) for e in (1, 2)),
+            ) <= _BORDER_JOIN}
+            left -= near
+            todo += near
+        groups.append(group)
+    building = max(groups, key=len, default=set())
+    if len(building) < _BORDER_MIN_WALLS:
+        return walls
+    x0, y0, x1, y1 = box(building)
+    gap = _BORDER_SHARE * max(w, h)
+
+    def beside(wl):
+        """Is this line outside the building, clear of it, and longer than it?"""
+        if abs(wl["x2"] - wl["x1"]) >= abs(wl["y2"] - wl["y1"]):
+            at, lo, hi, along = (wl["y1"] + wl["y2"]) / 2, y0, y1, x1 - x0
+            long = abs(wl["x2"] - wl["x1"])
+        else:
+            at, lo, hi, along = (wl["x1"] + wl["x2"]) / 2, x0, x1, y1 - y0
+            long = abs(wl["y2"] - wl["y1"])
+        return (at <= lo - gap or at >= hi + gap) and long > along
+
+    # The model may see only one or two sides of the border, so each group is
+    # judged by itself.
+    border = {i for g in groups if g is not building and all(beside(walls[i]) for i in g) for i in g}
+    return [wl for i, wl in enumerate(walls) if i not in border]
 
 
 def _building_mask(walls, w, h):

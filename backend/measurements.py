@@ -108,16 +108,25 @@ def _calibrate(tokens, rooms, building_bbox) -> Optional[float]:
     """
     samples = []       # feet-per-pixel estimates
     pair_samples = 0   # from room labels — the trustworthy kind
+    labels = {}        # room number -> the size labels printed in it
     for tok in tokens:
-        if not tok["is_pair"]:
+        room = _room_at(*tok["center"], rooms) if tok["is_pair"] else None
+        if room is not None:
+            labels.setdefault(next(i for i, r in enumerate(rooms) if r is room), []).append(tok)
+    for i, inside in labels.items():
+        # Several sizes in one room = an open plan (living + dining + passage): each
+        # is the size of its own part, and none is the size of the whole space.
+        if len(inside) > 1:
             continue
-        room = _room_at(*tok["center"], rooms)
-        if room is None:
-            continue
-        b = room["bbox"]
+        tok, b = inside[0], rooms[i]["bbox"]
         px_long, px_short = max(b["w"], b["h"]), min(b["w"], b["h"])
         ft_long, ft_short = max(tok["values_ft"]), min(tok["values_ft"])
-        if px_long > 0 and px_short > 0:
+        if px_long > 0 and px_short > 0 and ft_short > 0:
+            # The label's shape must be the room's shape, or it was misread or
+            # belongs to another space.
+            shape = (ft_long / ft_short) / (px_long / px_short)
+            if not 1 / _MAX_SPREAD <= shape <= _MAX_SPREAD:
+                continue
             samples.append(ft_long / px_long)
             samples.append(ft_short / px_short)
             pair_samples += 2
@@ -221,6 +230,7 @@ def measure_floor_plan(result: dict, image_path: str) -> dict:
     `measurements` summary. If no scale can be found, sets scale to None and
     leaves geometry untouched (callers should handle a missing scale)."""
     raw = read_text(image_path)
+    result["_text"] = raw              # main.py reads balcony names from it once the scale is settled, then drops it
     tokens = extract_dimensions(image_path, raw)
     bbox = _building_bbox(result)
     ft_per_px = _calibrate(tokens, result.get("rooms", []), bbox)
