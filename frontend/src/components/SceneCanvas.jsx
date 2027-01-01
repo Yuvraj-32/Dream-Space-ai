@@ -21,6 +21,7 @@ import { buildCinematicTour, listEntrances } from './cinematicTour'
 import { planFurniture, tourObstaclesPx, furnitureFocusPx } from './furniture'
 import { isSliding, slidingPanels } from './slidingDoor'
 import { planInterior, openingHeights, frameBoxes, wallThickness, roomAt } from './interior'
+import { buildingFootprint } from './footprint'
 import { planViews, firstRoom } from './roomViews'
 import { roomLabels } from './roomNames'
 import { pictureOf, imageName, download } from './saveImage'
@@ -510,8 +511,27 @@ function Walls3D({ walls, openings, cx, cy, scale, wallHeight, onSelectWall, sel
  * Same registry, texture manager, cache and repeat rule as the walls — a flat
  * plane just needs one material instead of six.
  */
-function Floor3D({ width, depth, customization, onSelect, interactive }) {
+function Floor3D({ width, depth, parts, customization, onSelect, interactive }) {
   useMaterialVersion()
+
+  // Only the ground the building covers (footprint.js), with the texture laid out as on the whole rectangle.
+  const shaped = useMemo(() => {
+    if (!parts) return null
+    const at = [], uv = [], up = []
+    parts.forEach(([x0, z0, x1, z1]) => {
+      for (const [x, z] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) {
+        at.push(x, -z, 0)
+        uv.push(x / width + 0.5, 0.5 - z / depth)
+        up.push(0, 0, 1)
+      }
+    })
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3))
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(up, 3))
+    return g
+  }, [parts, width, depth])
+  useEffect(() => () => shaped?.dispose(), [shaped])
 
   const custom = customization || {}
   const material = surfaceMaterial(
@@ -533,7 +553,7 @@ function Floor3D({ width, depth, customization, onSelect, interactive }) {
         onSelect?.()
       }}
     >
-      <planeGeometry args={[width, depth]} />
+      {shaped ? <primitive object={shaped} attach="geometry" /> : <planeGeometry args={[width, depth]} />}
     </mesh>
   )
 }
@@ -1095,6 +1115,10 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
     () => bendRooms(flatRooms, confirmedLayout?.walls, curves, cx, cy, scale),
     [flatRooms, confirmedLayout, curves, cx, cy, scale]
   )
+  const floorParts = useMemo(
+    () => (confirmedLayout ? buildingFootprint({ walls: confirmedLayout.walls, rooms: layoutRooms, cx, cy, scale, width: floor_w, depth: floor_h }) : null),
+    [confirmedLayout, layoutRooms, cx, cy, scale, floor_w, floor_h]
+  )
   const interior = useMemo(
     () => (confirmedLayout ? planInterior({ walls: confirmedLayout.walls, openings: confirmedLayout.openings, rooms: layoutRooms, cx, cy, scale, curves }) : null),
     [confirmedLayout, layoutRooms, cx, cy, scale, curves]
@@ -1503,6 +1527,7 @@ export default function SceneCanvas({ uploadData, detection, confirmedLayout, sh
             <Floor3D
               width={floor_w}
               depth={floor_h}
+              parts={floorParts}
               customization={surfaceCustomizations['floor']}
               interactive={!isWalkthrough && !isCinematic && !showcaseMode}
               onSelect={() => setSelectedSurface({ type: 'floor' })}
