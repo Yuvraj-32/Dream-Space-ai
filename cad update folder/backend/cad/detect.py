@@ -18,7 +18,9 @@ from . import ai_assist, confidence, curves, linereader
 from .converter import CadError
 from .layers import ROLES, _name_role
 from .loader import NAME_TO_M
+from .doorways import find_doorways, place_doorways
 from .gaps import bridge_windows
+from .glazing import windows_in_walls
 from .leaves import drop_door_leaves, drop_leaf_walls, open_leaf_ends
 from .openings import attach_indices, find_openings, is_door_name, is_window_name
 from .pipeline import INSPECT_VERSION, inspect_file, session_dir
@@ -31,6 +33,7 @@ from .swings import place_swings
 from .thickness import redraw
 from .tidy import tidy_walls
 from .walls import build_walls, extend_to_junctions
+from .windowsigns import Lines, in_outside_wall, place_windows, sash_swings, sash_windows, window_units
 
 log = logging.getLogger(__name__)
 
@@ -126,6 +129,8 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     all_segs = []  # every straight line, any layer: evidence for window gaps
     opening_segs = []  # lines on a door or window layer
     symbol_segs = []  # lines inside door/window symbols: not wall/window evidence, but they show leaves
+    named_window_segs, named_window_arcs = [], []  # on a window layer or in a window symbol (windowsigns.py)
+    doors_apart = bool(door_blocks)                # doors have a layer or symbol of their own
     for i in members:
         r = records[i]
         if r.text:
@@ -134,16 +139,23 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         if i in in_symbol:
             if r.segs and r.kind != "ARC":
                 symbol_segs.extend(seg_m(sg) for sg in r.segs)
+                if symbol_kind[i] == "window":
+                    named_window_segs.extend(seg_m(sg) for sg in r.segs)
             continue
         if r.segs and r.kind != "ARC":
             all_segs.extend(seg_m(sg) for sg in r.segs)
         role = roles.get(r.layer, "ignore")
         if r.arc:
             loose_arcs.append(arc_m(r.arc))  # openings.py checks it really swings from a wall
+            if role == "window":
+                named_window_arcs.append(loose_arcs[-1])
         if not r.segs:
             continue
+        doors_apart = doors_apart or role == "door"
         if role in ("door", "window") and r.kind != "ARC":
             opening_segs.extend(seg_m(s) for s in r.segs)
+            if role == "window":
+                named_window_segs.extend(seg_m(s) for s in r.segs)
         if role == "wall":
             if r.kind == "ARC":
                 wall_arcs.append(arc_m(r.arc))
@@ -168,6 +180,13 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     walls, wall_info = build_walls(curves.unused_segments(wall_segs, faces), curves.unused_arcs(wall_arcs, faces))
     drawn = wall_info.pop("pieces")
     walls, leaf_walls = drop_leaf_walls(walls, door_arcs)
+    # A window's open sashes swing like doors: their arcs are left out of every door rule below.
+    drawn_lines = Lines(all_segs + symbol_segs)
+    sashes = sash_swings(loose_arcs, named_window_arcs, drawn_lines, walls, doors_apart)
+    loose_arcs = [a for a in loose_arcs if a[:8] not in sashes]
+    all_arcs = [a for a in all_arcs if a[:8] not in sashes]
+    door_arcs = [a for a in door_arcs if a[:8] not in sashes]
+    bends = curves.drop_loose(bends, walls)
     bends = curves.add_single(bends, walls, faces, wall_info["mode"] == "single_line")
     walls = curves.connect(bends, walls, extend_to_junctions)
     bends, panels, curve_swings = curves.cut_openings(
@@ -185,17 +204,31 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
     wall_info["door_leaf_walls_removed"] = leaf_walls
     raw_walls = list(walls)
     walls, openings = find_openings(walls, loose_arcs, door_blocks, window_blocks, window_segs)
-    # Windows drawn as plain lines (any layer) leave gaps in the walls: bridge them.
     openings = openings + curved_openings
-    walls, gap_windows = bridge_windows(walls, all_segs, [(o["x"], o["y"]) for o in openings])
+    doorways = find_doorways(walls, openings, all_segs + symbol_segs)
+    # Windows drawn as plain lines (any layer) leave gaps in the walls: bridge them.
+    walls, gap_windows = bridge_windows(walls, all_segs, [(o["x"], o["y"]) for o in openings],
+                                        sum(1 for o in openings if o["type"] == "window"))
     openings = openings + gap_windows
     # Doors drawn half open, or with small leaves: no quarter circle for find_openings to read.
     walls, openings, _ = place_swings(walls, openings, raw_walls, [a for a in all_arcs if a[:8] not in curve_swings],
                                       all_segs + symbol_segs,
                                       opening_segs + symbol_segs)
-    walls, openings, sliding = place_sliding(walls, openings, raw_walls, all_segs + symbol_segs, opening_segs)
+    sliding_windows = []
+
+    def which_are_windows(units, found):
+        outside = [o for o in found if in_outside_wall(o, walls)]
+        numbers = window_units(units, named_window_segs, drawn_lines, outside, doors_apart)
+        sliding_windows.extend(units[i] for i in numbers)
+        return numbers
+
+    walls, openings, sliding = place_sliding(walls, openings, raw_walls, all_segs + symbol_segs, opening_segs, which_are_windows)
+    walls, openings = place_windows(sliding_windows + sash_windows(list(sashes.values())), walls, openings)
     # Doors and windows none of these rules could read: a small trained network looks at every line (linereader.py).
     walls, openings, read_doors, read_windows = _read_openings(records, members, layer_roles or {}, seg_m, arc_m, walls, openings)
+    openings = windows_in_walls(walls, openings, wall_segs + opening_segs)     # after the reader, which also joins doubled walls
+    # No door drawn in any way: the sheet leaves them out, and its plain gaps are the doorways.
+    walls, openings, _ = place_doorways(doorways, walls, openings)
     # fixtures/stair blobs/stubs out, open corners closed
     walls, tidy_stats = tidy_walls(walls, openings, curved)
     curve_of = [None] * len(walls) + curve_of
@@ -221,7 +254,7 @@ def detect_file(src_path, cache_root, cluster_id=None, layer_roles=None, units_n
         if ai_det is not None:
             ai_doors = [(o["x"] / ppm - MARGIN_M, H_m + MARGIN_M - o["y"] / ppm)
                         for o in ai_det["openings"] if o["type"] == "door"]
-            sure = [bool(o.get("sliding") or o.get("part_swing") or "reader" in o or "curved" in o) for o in openings]
+            sure = [bool(o.get("sliding") or o.get("part_swing") or "doorway" in o or "reader" in o or "curved" in o) for o in openings]
             settled = [o for o, s in zip(openings, sure) if s]             # their doorway is certain: not moved
             rest = [o for o, s in zip(openings, sure) if not s]
             openings, moved = ai_assist.referee_doors(rest, door_arcs, ai_doors)

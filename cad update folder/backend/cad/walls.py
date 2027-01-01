@@ -22,6 +22,7 @@ All coordinates here are metres, Y up. Output walls are dicts:
 import math
 
 MIN_T, MAX_T = 0.06, 0.65          # wall thickness range (m)
+THICK_T, THICK_SHARE = 0.30, 0.25  # a wall thickness above this must be used this much, next to the most used one
 ANGLE_TOL_DEG = 2.0
 MIN_OVERLAP = 0.10                 # m of shared length to count as a wall piece
 MIN_SEG = 0.05                     # ignore tiny segments
@@ -76,7 +77,6 @@ def pair_faces(segs, any_thickness=False):
         buckets.setdefault(int(round(l.theta)) % 180, []).append(idx)
 
     sin_tol = math.sin(math.radians(ANGLE_TOL_DEG))
-    pieces, paired_len = [], 0.0
     all_cand = []
     for i, a in enumerate(lines):
         b0 = int(round(a.theta))
@@ -107,6 +107,28 @@ def pair_faces(segs, any_thickness=False):
     capped = _cap_finder(segs)
     # A pair whose ends are joined by short cap lines is a closed wall outline: a wall whatever its
     # thickness, even when that thickness is too rare to show up as a histogram mode.
+    pieces, paired_len = _pair(lines, all_cand, modes, capped, any_thickness)
+    rare = [] if any_thickness else _rare_thick(pieces, modes)
+    if rare:
+        modes = [m for m in modes if m not in rare]
+        pieces, paired_len = _pair(lines, all_cand, modes, capped, False)
+    return pieces, paired_len, total, modes
+
+
+def _rare_thick(pieces, modes):
+    """Thick spacings that only a few pairs in the drawing have: a wall with the rug, the bed or the worktop in front
+    of it. Where thick walls are really built, they make up a good part of the house."""
+    length = {m: 0.0 for m in modes}
+    for x1, y1, x2, y2, t in pieces:
+        if modes:
+            length[min(modes, key=lambda m: abs(m - t))] += math.hypot(x2 - x1, y2 - y1)
+    most = max(length.values(), default=0.0)
+    return [m for m in modes if m > THICK_T and length[m] < THICK_SHARE * most]
+
+
+def _pair(lines, all_cand, modes, capped, any_thickness):
+    """-> (pieces, paired length) of the candidates with one of these thicknesses, or with closed ends."""
+    pieces, paired_len = [], 0.0
     usable = [[c for c in cands if any_thickness or _near_mode(abs(c[0]), modes) or capped(lines[i], lines[c[3]])]
               for i, cands in enumerate(all_cand)]
     for i, a in enumerate(lines):
@@ -120,7 +142,7 @@ def pair_faces(segs, any_thickness=False):
                 pieces.append((cx + a.ux * p0, cy + a.uy * p0, cx + a.ux * p1, cy + a.uy * p1, abs(off)))
                 paired_len += p1 - p0
             covered.append((lo, hi))
-    return pieces, paired_len, total, modes
+    return pieces, paired_len
 
 
 def _cap_finder(segs, cell=0.05, tol=0.02, min_len=0.05, max_len=0.40):
@@ -397,11 +419,73 @@ def extend_to_junctions(walls):
     return [tuple(w) for w in walls]
 
 
-def _drop_stairs(walls, max_len=1.8, min_chain=3):
+SLANTED_MAX = 1.5                  # m, a shorter slanted piece that stands loose is furniture
+
+
+def _drop_slanted(walls):
+    """Folds of a bedspread, a car's sides: short pieces off the drawing's grid, with an end that meets no wall.
+    A slanted wall is longer, or runs from wall to wall."""
+    lengths = [math.hypot(w[2] - w[0], w[3] - w[1]) for w in walls]
+    weight = {}
+    for w, L in zip(walls, lengths):
+        k = int(round(math.degrees(math.atan2(w[3] - w[1], w[2] - w[0])))) % 90
+        weight[k] = weight.get(k, 0.0) + L
+    if not weight:
+        return walls
+    main = max(weight, key=weight.get)
+
+    def slanted(w):
+        a = math.degrees(math.atan2(w[3] - w[1], w[2] - w[0]))
+        return abs((a - main + 45.0) % 90.0 - 45.0) > 3.0
+
+    def meets(x, y, v):
+        dx, dy = v[2] - v[0], v[3] - v[1]
+        u = max(0.0, min(1.0, ((x - v[0]) * dx + (y - v[1]) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(x - v[0] - u * dx, y - v[1] - u * dy) <= v[4] / 2.0 + 0.15
+
+    loose = {i for i, w in enumerate(walls) if lengths[i] < SLANTED_MAX and slanted(w)}
+    solid = [w for i, w in enumerate(walls) if i not in loose and lengths[i] >= SLANTED_MAX]
+    return [w for i, w in enumerate(walls) if i not in loose
+            or all(any(meets(x, y, v) for v in solid) for x, y in ((w[0], w[1]), (w[2], w[3])))]
+
+
+STEPS_MIN, STEPS_MAX_GAP = 4, 0.45     # wide steps: this many "walls" in a row, this close together
+STEPS_DEPTH = (0.75, 5.0)              # m, from the first to the last; deeper is a hatched floor, outer walls included
+
+
+def _drop_steps(walls):
+    """Entrance steps and ramps as wide as a gate: four or more parallel pieces of one length, close together and
+    level at both ends. No house has walls like that."""
+    drop = set()
+    for i, a in enumerate(walls):
+        la = _Line(*a[:4])
+        row = []
+        for j, b in enumerate(walls):
+            lb = _Line(*b[:4])
+            if _angle_diff(la.theta, lb.theta) > ANGLE_TOL_DEG or abs(la.L - lb.L) > 0.3:
+                continue
+            mx, my = (b[0] + b[2]) / 2 - (a[0] + a[2]) / 2, (b[1] + b[3]) / 2 - (a[1] + a[3]) / 2
+            if abs(mx * la.ux + my * la.uy) <= 0.3:
+                row.append((mx * la.nx + my * la.ny, j))
+        row.sort()
+        runs = [[row[0]]]
+        for prev, this in zip(row, row[1:]):
+            if this[0] - prev[0] > STEPS_MAX_GAP:
+                runs.append([])
+            runs[-1].append(this)
+        for run in runs:
+            # Deeper than any wall: brick, cavity and plaster lines of one wall also pair up several times.
+            if len({round(o / 0.1) for o, _ in run}) >= STEPS_MIN and STEPS_DEPTH[0] <= run[-1][0] - run[0][0] <= STEPS_DEPTH[1]:
+                drop.update(j for _, j in run)
+    return [w for i, w in enumerate(walls) if i not in drop]
+
+
+def _drop_stairs(walls, max_len=1.8, min_chain=3, each=False):
     """Stair treads are parallel lines ~25–30 cm apart — the same signature as a
     wall's two faces — so a flight pairs into a ladder of short "walls". Short
     parallel pieces stacked a tread apart are linked; any chain of >= 3 is a
-    stair and is dropped whole (ends included)."""
+    stair and is dropped whole (ends included). each: the pieces aren't merged yet, and one pair of lines may
+    give the same piece twice; those count once."""
     short = [i for i, w in enumerate(walls) if math.hypot(w[2] - w[0], w[3] - w[1]) <= max_len]
     lines = {i: _Line(*walls[i][:4]) for i in short}
     parent = {i: i for i in short}
@@ -427,8 +511,14 @@ def _drop_stairs(walls, max_len=1.8, min_chain=3):
             t2 = (b[2] - a[0]) * la.ux + (b[3] - a[1]) * la.uy
             if min(la.L, max(t1, t2)) - max(0.0, min(t1, t2)) >= 0.5 * min(la.L, lines[j].L):
                 parent[root(i)] = root(j)
-    size = {}
+    size, seen = {}, set()
     for i in short:
+        if each:
+            w = walls[i]
+            at = (root(i), *(round(v / 0.05) for v in ((w[0] + w[2]) / 2, (w[1] + w[3]) / 2)))
+            if at in seen:
+                continue
+            seen.add(at)
         size[root(i)] = size.get(root(i), 0) + 1
     stairs = {i for i in short if size[root(i)] >= min_chain}
     return [w for i, w in enumerate(walls) if i not in stairs]
@@ -445,7 +535,9 @@ def build_walls(segs, arcs):
         pieces = [(s[0], s[1], s[2], s[3], SINGLE_LINE_T) for s in segs
                   if math.hypot(s[2] - s[0], s[3] - s[1]) >= SINGLE_LINE_MIN_LEN]
     curved, _ = arc_walls(arcs)
-    walls = _drop_stairs(merge_collinear(pieces)) + curved
+    if mode == "double_line":
+        pieces = _drop_stairs(pieces, each=True)           # before two flights in line merge into long "walls"
+    walls = _drop_slanted(_drop_steps(_drop_stairs(merge_collinear(pieces)))) + curved
     # Drop squat pieces (columns, door-frame nubs): a wall is longer than it is thick.
     walls = [w for w in walls if math.hypot(w[2] - w[0], w[3] - w[1]) >= max(0.15, 1.5 * w[4])]
     walls = extend_to_junctions(walls)

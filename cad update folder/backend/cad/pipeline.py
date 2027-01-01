@@ -19,7 +19,7 @@ from .orphans import flatten_blocks, plan_blocks
 from .render import render_cluster
 from .units import resolve_units
 
-INSPECT_VERSION = 15
+INSPECT_VERSION = 18
 REFLATTEN_MAX_RECORDS = 150_000
 
 

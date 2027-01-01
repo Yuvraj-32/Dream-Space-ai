@@ -19,6 +19,7 @@ import math
 FIXTURE_MAX_M, FIXTURE_MAX_LEN, FIXTURE_MIN_PIECES = 1.0, 4.5, 3
 BLOB_MIN_T, BLOB_MAX_LEN = 0.45, 2.0
 STUB_MAX = 0.5
+LOOSE_MAX, LINE_REACH = 1.5, 5.0
 CORNER_MIN, CORNER_MAX = 0.05, 0.6
 OPENING_CLEAR = 1.0
 
@@ -83,6 +84,34 @@ def drop_fixtures_and_blobs(walls, openings, fixed=()):
     return [w for i, w in enumerate(walls) if i not in drop], len(drop)
 
 
+def drop_loose(walls, openings, fixed=()):
+    """Small pieces standing by themselves, with no other wall on their line: a car's sides, a pillow, a shelf drawn
+    on the wall layer. A short pier between two wide openings is in line with the wall it belongs to, and stays."""
+    drop, everything = set(), list(walls) + list(fixed)
+    for ids in _components(everything):
+        if any(i >= len(walls) for i in ids):
+            continue
+        xs = [v for i in ids for v in (walls[i][0], walls[i][2])]
+        ys = [v for i in ids for v in (walls[i][1], walls[i][3])]
+        if max(max(xs) - min(xs), max(ys) - min(ys)) > LOOSE_MAX or any(_carries_opening(walls[i], openings) for i in ids):
+            continue
+        rest = [w for j, w in enumerate(everything) if j not in ids and _len(w) > LOOSE_MAX]
+        if not any(_in_line(walls[i], w) for i in ids for w in rest):
+            drop.update(ids)
+    return [w for i, w in enumerate(walls) if i not in drop], len(drop)
+
+
+def _in_line(a, b):
+    """Does wall b run along a's own line, within reach?"""
+    La, Lb = _len(a), _len(b)
+    ux, uy = (a[2] - a[0]) / La, (a[3] - a[1]) / La
+    if abs(ux * (b[3] - b[1]) - uy * (b[2] - b[0])) > 0.05 * Lb:
+        return False
+    off = abs(-((b[0] + b[2]) / 2 - a[0]) * uy + ((b[1] + b[3]) / 2 - a[1]) * ux)
+    near = min(math.hypot(p[0] - q[0], p[1] - q[1]) for p in (a[:2], a[2:4]) for q in (b[:2], b[2:4]))
+    return off <= (a[4] + b[4]) / 2 and near <= LINE_REACH
+
+
 def drop_stubs(walls, openings, fixed=()):
     """A short piece with one free end and one end on another wall."""
     drop = set()
@@ -144,5 +173,6 @@ def tidy_walls(walls, openings, fixed=()):
     but are never changed, dropped or returned."""
     walls, fixtures = drop_fixtures_and_blobs(walls, openings, fixed)
     walls, stubs = drop_stubs(walls, openings, fixed)
+    walls, loose = drop_loose(walls, openings, fixed)
     walls, corners = close_corners(walls, openings, fixed)
-    return walls, {"fixture_walls_dropped": fixtures, "stubs_dropped": stubs, "corners_closed": corners}
+    return walls, {"fixture_walls_dropped": fixtures + loose, "stubs_dropped": stubs, "corners_closed": corners}

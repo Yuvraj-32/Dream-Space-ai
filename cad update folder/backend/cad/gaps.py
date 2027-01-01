@@ -98,6 +98,7 @@ def window_gaps(walls, evidence_segs, taken_points=()):
 
 
 MIN_WINDOW_COVER = 0.85
+GLASS_INSIDE = 0.35      # glass stands within this share of the wall's thickness from its middle
 LINES_RANGE = (2, 10)    # a window symbol is a few parallel lines; floor hatch has dozens
 
 
@@ -112,9 +113,28 @@ def _stub_to_wide_gap(walls, gap):
     return shortest < STUB_LEN and length > WIDE_GAP
 
 
-def bridge_windows(walls, evidence_segs, taken_points=()):
+def _has_glass(walls, gap, segs):
+    """Does a line run through the gap inside the wall, clear of both faces?"""
+    i, _, j, _, (cx, cy), length, _, _ = gap
+    _, ux, uy = _frame(walls[i])
+    half, inside = length / 2, GLASS_INSIDE * max(walls[i][4], walls[j][4])
+    for s in segs:
+        L = math.hypot(s[2] - s[0], s[3] - s[1])
+        if L < 0.02 or abs(ux * (s[3] - s[1]) - uy * (s[2] - s[0])) > PARALLEL_TOL * L:
+            continue
+        if abs(-((s[0] + s[2]) / 2 - cx) * uy + ((s[1] + s[3]) / 2 - cy) * ux) >= inside:
+            continue
+        t = sorted((s[k] - cx) * ux + (s[k + 1] - cy) * uy for k in (0, 2))
+        if min(t[1], half) - max(t[0], -half) > 0.1:
+            return True
+    return False
+
+
+def bridge_windows(walls, evidence_segs, taken_points=(), windows_found=0):
     """Close window gaps. Returns (walls, windows) — windows are
-    {"type","x","y","width"} in metres; walls with a bridged gap become one wall."""
+    {"type","x","y","width"} in metres; walls with a bridged gap become one wall.
+    A gap crossed by nothing but the wall's two faces is a window in some offices' drawings and plain wall in
+    others: it is wall when this drawing's other windows (windows_found, and those here with glass) outnumber it."""
     accepted = [g for g in window_gaps(walls, evidence_segs, taken_points)
                 if g[6] >= MIN_WINDOW_COVER and LINES_RANGE[0] <= g[7] <= LINES_RANGE[1]
                 and not _stub_to_wide_gap(walls, g)]
@@ -147,5 +167,9 @@ def bridge_windows(walls, evidence_segs, taken_points=()):
         lo, hi = min(ts), max(ts)
         thick = max(walls[k][4] for k in members)
         merged.append((base[0] + ux * lo, base[1] + uy * lo, base[0] + ux * hi, base[1] + uy * hi, thick))
+    glass = [g for g in accepted if _has_glass(walls, g, evidence_segs)]
+    others = windows_found + len(glass)
+    if others >= 2 and others > len(accepted) - len(glass):
+        accepted = glass
     windows = [{"type": "window", "x": g[4][0], "y": g[4][1], "width": g[5]} for g in accepted]
     return merged, windows

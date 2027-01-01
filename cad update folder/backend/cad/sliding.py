@@ -203,15 +203,18 @@ def put_door(u, host, door, walls, openings, same):
     return across + [tuple(w) for w in joined], openings
 
 
-def place_sliding(walls, openings, raw_walls, lines, opening_lines=()):
+def place_sliding(walls, openings, raw_walls, lines, opening_lines=(), windows=None):
     """Turn windows that are drawn as sliding doors into doors, and add sliding doors standing in a
     wall gap nothing was found in. raw_walls: the walls before openings joined the pieces around
     their gaps. opening_lines: those on a door or window layer; a door that brings its own wall must be drawn
     there, or every shower screen would split its bathroom. Doors with a swing are never touched.
+    windows: tells which units are sliding windows, by their numbers (windowsigns.py); those are left alone.
     Returns (walls, openings, how many)."""
     count, named = 0, find_sliding(opening_lines)
-    for u in sorted(find_sliding(lines), key=lambda s: -s["width"]):
-        if not DOOR_MIN <= u["width"] <= DOOR_MAX:
+    units = sorted(find_sliding(lines), key=lambda s: -s["width"])
+    skip = windows(units, openings) if windows else ()
+    for i, u in enumerate(units):
+        if i in skip or not DOOR_MIN <= u["width"] <= DOOR_MAX:
             continue
         same_line = same_opening(u, openings)
         if any(o["type"] == "door" for o in same_line):
@@ -222,7 +225,7 @@ def place_sliding(walls, openings, raw_walls, lines, opening_lines=()):
             host = _partition(u, walls)
         if host is None:
             continue
-        if not same_line and _wall_share(u, raw_walls) > 0.3:
+        if not same_line and _wall_share(u, raw_walls) > 0.3 and not _inside_wall(u, host):
             continue                         # a wardrobe or a TV unit against a solid wall
         door = {"sliding": True, "panels": u["panels"], "panel_steps": u["steps"]}
         walls, openings = put_door(u, host, door, walls, openings, same_line)
@@ -241,6 +244,13 @@ def _wall_beside(u, walls):
         if abs(off) <= w[4] / 2 + FACE_TOL and gap <= END_REACH and (best is None or abs(off) + gap < best[0]):
             best = (abs(off) + gap, off, w[4], _direction(w))
     return best and best[1:]
+
+
+def _inside_wall(u, host):
+    """Do the panels stand between the wall's two faces? Furniture stands in front of a wall, never in it; a
+    doorway's threshold lines, drawn where the faces would be, can make it look like solid wall."""
+    off, thick = host[:2]
+    return abs(off) + u["depth"] / 2 <= thick / 2 + 0.01
 
 
 def _partition(u, walls):

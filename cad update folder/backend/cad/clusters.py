@@ -25,6 +25,7 @@ MIN_CLUSTER_SIDE_M = 2.0
 MIN_CLUSTER_SEGMENTS = 8  # segments, not entities: one closed polyline can be a whole house outline
 MIN_FRAME_SIDE_M = 5.0
 MAX_CLUSTERS = 12
+MAX_FRAMES = 60           # rectangles looked at: a file of eight sheets has two or three borders on each
 _KIND_ORDER = {"floor_plan": 0, "plan_without_walls": 1, "possible_plan": 2, "other_drawing": 3}
 _MAX_SAMPLES = 6_000_000
 _NON_GEOMETRY = {"TEXT", "MTEXT", "DIMENSION", "HATCH"}
@@ -151,7 +152,7 @@ def find_frames(records, geo_idxs, metres_per_unit, cell):
 
     area = lambda b: (b[2] - b[0]) * (b[3] - b[1])
     frames = set()
-    for i, (x0, y0, x1, y1) in candidates[:20]:
+    for i, (x0, y0, x1, y1) in candidates[:MAX_FRAMES]:
         # Double borders: judging one border, its twin must not count as
         # "content" (it would glue the drawings together and hide the frame).
         twins = {k for k, kb in candidates if area(kb) >= 0.8 * area((x0, y0, x1, y1))}
@@ -166,9 +167,72 @@ def find_frames(records, geo_idxs, metres_per_unit, cell):
             frames.add(i)
             continue
         comps = _components(records, inside, cell)
-        if sum(1 for g in comps if _is_significant(records, g, len(inside), metres_per_unit)) >= 2:
+        clear, title_box = _stands_clear(records, inside, (x0, y0, x1, y1), metres_per_unit)
+        if clear or sum(1 for g in comps if _is_significant(records, g, len(inside), metres_per_unit)) >= 2:
             frames.add(i)
+            if clear:
+                frames.update(title_box)
     return frames
+
+
+CLEAR_M = 0.5                # a drawing keeps at least this far from its sheet's border, on three sides
+CLEAR_ONE = 0.1              # m, ... and this far on the fourth: a tall plan may nearly fill its sheet one way
+CLEAR_SHARE = 0.3            # ... and holds this share of what is inside the border
+TITLE_MAX = 0.3              # a title box takes at most this share of the sheet
+CUT_MIN_M = 0.15            # an empty strip this wide, right across, separates two drawings
+CUT_MIN_SIDE_M = 2.5         # each side of it is at least this big both ways
+CUT_MIN_LINES = 30           # ... and has this many objects (not a share: one plant can hold half a sheet's lines)
+
+
+def _stands_clear(records, inside, border, metres_per_unit):
+    """Is there a plan inside this rectangle that touches none of its sides? Then it is a sheet border, even when
+    a title box close to the plan hides that they are separate. A house's own outline has its walls built on it.
+    -> (yes or no, the lines of the title box: a strip along one whole side of the border, attached to it)."""
+    x0, y0, x1, y1 = border
+    gap, clear, title_box = CLEAR_M / metres_per_unit, False, []
+    parts = [(part, *_bbox_of(records, part, metres_per_unit))
+             for part in _cut_apart(records, inside, metres_per_unit, min_lines=1, min_side=0.0)]
+
+    def strip(a, b, c, d):
+        return any(long >= 0.9 * side and short <= TITLE_MAX * other for long, side, short, other in
+                   ((c - a, x1 - x0, d - b, y1 - y0), (d - b, y1 - y0, c - a, x1 - x0)))
+
+    # A title box with a logo may hold more lines than the plan, so it is left out of the count.
+    total = sum(len(records[i].segs or ()) for part, box, _ in parts if not strip(*box) for i in part) or 1
+    for part, (a, b, c, d), long_m in parts:
+        sides = sorted((a - x0, b - y0, x1 - c, y1 - d))
+        if sides[0] >= CLEAR_ONE / metres_per_unit and sides[1] >= gap:
+            clear = clear or (long_m >= SPLIT_MIN_LONG_M
+                              and sum(len(records[i].segs or ()) for i in part) >= CLEAR_SHARE * total)
+        elif strip(a, b, c, d):
+            title_box += part
+    return clear, title_box
+
+
+def _cut_apart(records, group, metres_per_unit, min_lines=CUT_MIN_LINES, min_side=CUT_MIN_SIDE_M):
+    """Cut a group along empty strips that run right across it, again and again. A building has none: its outer
+    wall crosses any such strip. Floors drawn side by side, and a title box under them, are parted by one."""
+    lined = [i for i in group if records[i].segs]
+    if len(lined) < 2:
+        return [group]
+    for k in (0, 1):                                                       # a strip up the sheet, then one across
+        order = sorted(lined, key=lambda i: records[i].bbox[k])
+        reach, left = records[order[0]].bbox[k + 2], [order[0]]
+        for n, i in enumerate(order[1:], 1):
+            start = records[i].bbox[k]
+            if start - reach >= CUT_MIN_M / metres_per_unit:
+                right = order[n:]
+                sides = [_bbox_of(records, p, metres_per_unit)[0] for p in (left, right)]
+                if (min(len(left), len(right)) >= min_lines
+                        and all(min(b[2] - b[0], b[3] - b[1]) * metres_per_unit >= min_side for b in sides)):
+                    middle = (reach + start) / 2
+                    low = [j for j in group if records[j].center[k] < middle]
+                    high = [j for j in group if records[j].center[k] >= middle]
+                    return (_cut_apart(records, low, metres_per_unit, min_lines, min_side)
+                            + _cut_apart(records, high, metres_per_unit, min_lines, min_side))
+            reach = max(reach, records[i].bbox[k + 2])
+            left.append(i)
+    return [group]
 
 
 def find_clusters(records, metres_per_unit, layer_roles):
@@ -185,6 +249,7 @@ def find_clusters(records, metres_per_unit, layer_roles):
     groups = [g for g in groups if not any(g is h for h in hollow)]
     groups = _split_abutting(records, groups, metres_per_unit)
     groups = _merge_nested(records, groups, metres_per_unit)
+    groups = [part for g in groups for part in _cut_apart(records, g, metres_per_unit)]
     kept, dropped_small = [], 0
     for g in groups:
         bbox, long_m = _bbox_of(records, g, metres_per_unit)

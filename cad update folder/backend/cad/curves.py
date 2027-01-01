@@ -21,6 +21,7 @@ import math
 MIN_T, MAX_T = 0.06, 0.65         # wall thickness, as in walls.py
 MIN_RADIUS = 0.45                 # tighter bends are rounded corners, columns and furniture
 MIN_LENGTH = 0.30                 # of a curved wall
+LOOSE_MAX = 2.0                   # a curve shorter than this must be built against walls at both ends
 STEP = 0.05                       # distance between the points of a Face
 MAX_POINTS = 9000                 # of all wall faces together (time limit for odd drawings)
 SAME_T = 0.035                    # the two faces stay this evenly apart
@@ -365,6 +366,41 @@ def _bent_to(pts, start, end):
         a, c = a0 + (a1 - a0) * k / n, c0 + (c1 - c0) * k / n
         out.append((x + tx * a - ty * c, y + ty * a + tx * c))
     return out
+
+
+def drop_loose(bends, walls):
+    """Folds of a bedspread, pillows, a car's bonnet: two curved lines evenly apart, like a little curved wall. Short
+    curves that carry on in one another (with windows or doors between) count as one; those that stay shorter than
+    LOOSE_MAX are kept only when they run from wall to wall."""
+    ends = [_ends([], [b]) for b in bends]
+    group = list(range(len(bends)))
+
+    def root(i):
+        while group[i] != i:
+            i = group[i]
+        return i
+
+    def carries_on(e, o):
+        gap = _dist(e.p, o.p)
+        if gap > WINDOW_GAP[1] / 2 or e.out[0] * o.out[0] + e.out[1] * o.out[1] > -0.5:
+            return False
+        return gap < 0.1 or min((o.p[0] - e.p[0]) * e.out[0] + (o.p[1] - e.p[1]) * e.out[1],
+                                (e.p[0] - o.p[0]) * o.out[0] + (e.p[1] - o.p[1]) * o.out[1]) > 0.8 * gap
+
+    for i in range(len(bends)):
+        for j in range(i):
+            if any(carries_on(e, o) for e in ends[i] for o in ends[j]):
+                group[root(i)] = root(j)
+    long_walls = [w for w in walls if math.hypot(w[2] - w[0], w[3] - w[1]) >= 1.5]
+    drop = set()
+    for g in {root(i) for i in range(len(bends))}:
+        ids = [i for i in range(len(bends)) if root(i) == g]
+        if sum(_length(bends[i].pts) for i in ids) >= LOOSE_MAX:
+            continue
+        met = sum(any(_seg_dist(e.p, w) <= w[4] / 2.0 + 0.1 for w in long_walls) for i in ids for e in ends[i])
+        if met < 2:
+            drop.update(ids)
+    return [b for i, b in enumerate(bends) if i not in drop]
 
 
 def add_single(bends, walls, faces, single_line):

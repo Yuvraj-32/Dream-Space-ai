@@ -60,12 +60,17 @@ def test_a_door_nothing_was_found_for_is_added_and_its_wall_joined():
 def test_swing_doors_and_wardrobes_against_a_wall_are_left_alone():
     swing = {"type": "door", "x": 2.8, "y": 0.0, "width": 0.9, "chord": (2.4, 0, 3.3, 0)}
     assert place_sliding(JOINED, [swing], WALLS, STAGGERED) == (JOINED, [swing], 0)
-    assert place_sliding(JOINED, [], JOINED, STAGGERED) == (JOINED, [], 0)
+    assert place_sliding(JOINED, [], JOINED, _moved(STAGGERED, 0.15)) == (JOINED, [], 0)      # in front of the wall
     assert place_sliding([(0, 3, 6, 3, T)], [], [(0, 3, 6, 3, T)], STAGGERED)[2] == 0
 
 
 def _moved(lines, dy):
     return [(a, b + dy, c, d + dy) for a, b, c, d in lines]
+
+
+def test_panels_between_the_faces_of_a_wall_are_a_door_even_with_its_thresholds_drawn():
+    walls, ops, n = place_sliding(JOINED, [], JOINED, STAGGERED)     # the thresholds made the wall look unbroken
+    assert n == 1 and ops[0]["type"] == "door" and ops[0]["width"] == pytest.approx(1.6)
 
 
 def test_a_lift_door_on_the_face_of_a_thick_wall_becomes_a_door_in_that_wall():
